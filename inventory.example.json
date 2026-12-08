@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "clusters": [
+    {
+      "id": "core-pilot",
+      "name": "Core pilot (example)",
+      "role": "core",
+      "model": "C9500-48Y4C",
+      "enabled": false,
+      "sv_domain_id": null,
+      "approved_transceivers": {"49": [], "50": [], "48": []},
+      "expected_serials": []
+    },
+    {
+      "id": "server-pilot",
+      "name": "Server pilot (example)",
+      "role": "server",
+      "model": "C9500-24Y4C",
+      "enabled": false,
+      "sv_domain_id": null,
+      "approved_transceivers": {"25": [], "26": [], "24": []},
+      "expected_serials": []
+    },
+    {
+      "id": "access-01",
+      "name": "Access cluster 01 (example)",
+      "role": "access",
+      "model": "C9300L-24P",
+      "enabled": false,
+      "vlan1000_ip": "10.17.196.105",
+      "approved_vlans": [1000],
+      "expected_serials": []
+    },
+    {
+      "id": "access-02",
+      "name": "Access cluster 02 (example)",
+      "role": "access",
+      "model": "C9300L-24P",
+      "enabled": false,
+      "vlan1000_ip": "10.17.196.106",
+      "approved_vlans": [1000],
+      "expected_serials": []
+    },
+    {
+      "id": "access-03",
+      "name": "Access cluster 03 (example)",
+      "role": "access",
+      "model": "C9300L-24P",
+      "enabled": false,
+      "vlan1000_ip": "10.17.196.107",
+      "approved_vlans": [1000],
+      "expected_serials": []
+    }
+  ]
+}

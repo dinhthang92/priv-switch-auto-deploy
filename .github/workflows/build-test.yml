@@ -1,0 +1,44 @@
+name: Test and package desktop app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      QT_QPA_PLATFORM: offscreen
+      ARTIFACT_PATH: ${{ runner.os == 'macOS' && 'dist/HYA-Switch-Deploy.app' || 'dist/HYA-Switch-Deploy.exe' }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Build macOS app
+        if: runner.os == 'macOS'
+        run: sh build_macos.sh
+      - name: Build Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HYA-Switch-Deploy-${{ runner.os }}
+          path: ${{ env.ARTIFACT_PATH }}
+          if-no-files-found: error
+          retention-days: 30

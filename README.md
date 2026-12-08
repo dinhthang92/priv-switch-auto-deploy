@@ -1,0 +1,136 @@
+# HYA — Đặc tả app triển khai switch theo model
+
+## Bản app hiện có
+
+Repo có app desktop mở cửa sổ trong `hya_gui.py` và backend triển khai trong `hya_switch_deploy.py`. Giao diện hỗ trợ Tiếng Việt và English, mặc định Tiếng Việt; lựa chọn ngôn ngữ được lưu trên máy. Cửa sổ cho chọn inventory/cụm, quét cổng console, xem nhận diện và duyệt lệnh trước khi áp. App áp cấu hình access C9300L, stage SVL/DAD/OOB từng chassis C9500, nghiệm thu cặp C9500 sau reboot, kiểm tra đăng nhập SSH OOB và ghi báo cáo JSON không chứa thông tin xác thực.
+
+### Cài và chạy
+
+Để chạy từ source, cần Python 3.10 trở lên. Cài các thư viện một lần:
+
+```sh
+python -m pip install -r requirements.txt
+cp inventory.example.json inventory.json
+```
+
+Sửa `inventory.json` bằng dữ liệu thật. Các cụm ví dụ đang `enabled: false`; chỉ đặt `true` cho cụm đã được duyệt. Cụm bật phải có đúng hai serial thiết bị. Giữ thứ tự cụm access trong inventory tương ứng với IP `.105`, `.106`, `.107`. Với C9500, điền `sv_domain_id` đã được HYA duyệt. Không đưa mật khẩu vào inventory.
+
+Trước pilot C9500, điền các danh sách `approved_transceivers` cho từng số cổng bằng đúng PID optic được HYA duyệt. App đọc PID và nominal speed của optic qua console; profile hiện đòi 100G cho SVL và 25G cho DAD. Nếu thiếu danh sách hoặc không đọc được/không khớp optic, preflight sẽ dừng trước khi tạo plan cấu hình.
+
+```sh
+python hya_gui.py
+```
+
+Khi mở app lần đầu, inventory ví dụ được chép vào `Documents/HYA Switch Deploy/inventory.json` và các cụm mẫu bị khóa. Bản đã đóng gói đọc file này; chọn **Tải lại** sau khi sửa hoặc chọn inventory khác bằng nút **Chọn file**. Điền serial chính xác; trên switch cần có tài khoản local HYA đã cấp và SSH host key/RSA key đã được cấu hình. Chọn cụm, quét/chọn cổng console, bấm nhận diện, xem cấu hình rồi mới áp.
+
+`stage-svl` yêu cầu hai serial chassis trong `expected_serials`, chọn đúng serial đang nối console, domain ID và PID optic được duyệt. App stage SVL/DAD, cấu hình Mgmt-vrf DHCP và SSHv2/VTY local, rồi lưu trạng thái/version từng chassis; app không tự reboot. Khi cả hai chassis đã stage cùng model/domain/IOS XE, vendor rà cáp và reboot theo runbook HYA, sau đó chọn **Kiểm tra SVL sau reboot**. Luồng nghiệm thu xác nhận serial, Active/Standby, SVL Up/Ready, DAD up, DHCP OOB và SSHv2.
+
+**Kiểm tra đăng nhập SSH OOB** đọc lại địa chỉ OOB qua console rồi xác thực SSH thật từ máy chạy app. Paramiko chỉ chấp nhận host key đã được xác minh và có trong `known_hosts` của hệ điều hành; hãy cài host key theo quy trình HYA trước khi chạy. Username/password chỉ được giữ trong bộ nhớ trong lần kiểm tra, không ghi vào inventory, log hoặc báo cáo.
+
+### Đóng gói
+
+`build_macos.sh` tạo cửa sổ app `dist/HYA-Switch-Deploy.app` cho kiến trúc macOS đang chạy; `build_windows.ps1` tạo cửa sổ app `.exe` khi chạy trên Windows. Mỗi nền tảng cần build trên chính nền tảng đó. Sau khi build, app không cần kết nối mạng; console USB vẫn cần driver phù hợp trên máy vendor.
+
+GitHub Actions chạy test và build cả macOS/Windows khi push lên `main`; file app được giữ dưới dạng workflow artifact trong 30 ngày.
+
+### Điều kiện pilot phần cứng trước khi giao vendor
+
+- Pilot parser/read-back với đúng IOS XE sẽ triển khai vì đầu ra `show` có thể khác giữa release/platform.
+- Chạy pilot phần cứng trên access stack hai member và một cặp mỗi model C9500; xác nhận DHCP, optics, SVL/DAD và SSH OOB.
+- Build và smoke test bản Windows trên Windows; ký/phân phối nội bộ theo quy trình HYA.
+
+Không có switch nối vào môi trường phát triển này, nên phần console, cấu hình và nghiệm thu phần cứng cần được pilot tại HYA.
+
+## Mục tiêu
+
+App hỗ trợ vendor triển khai switch theo cụm trong inventory, tự nhận diện thiết bị qua console, chọn đúng kịch bản theo vai trò và model, áp cấu hình quản trị, rồi nghiệm thu và xuất báo cáo theo cụm. App phải cho xem kịch bản trước khi áp cấu hình và dừng nếu thiết bị thực tế không khớp inventory hoặc profile.
+
+## Nhận diện thiết bị và chọn kịch bản
+
+1. Vendor chọn cụm cần triển khai trong inventory.
+2. App dò các cổng console khả dụng. Nếu chỉ có một ứng viên, app chọn cổng đó; nếu có nhiều ứng viên, vendor chọn thủ công.
+3. Qua console, app đọc PID đầy đủ, serial, phiên bản IOS XE và danh sách interface thực tế của từng chassis/member.
+4. App đối chiếu kết quả với cụm và model đã khai báo trong inventory. App xác định cấu hình 24 hay 48 cổng bằng PID và interface thực tế, không suy đoán từ nhãn cổng hoặc lựa chọn thủ công.
+5. App hiển thị model, thành viên, sơ đồ cổng và kịch bản dự kiến để vendor rà soát trước khi áp.
+6. App dừng trước khi cấu hình nếu PID, serial, số lượng thành viên hoặc interface không khớp inventory/profile; đồng thời chỉ rõ điều kiện không đạt.
+
+### Profile phần cứng và kịch bản
+
+| Vai trò | Model | Kịch bản |
+|---|---|---|
+| Core | `C9500-48Y4C` | Hai chassis StackWise Virtual. Mỗi chassis dùng `Hu49` và `Hu50` cho SVL; cổng SFP28 số `48` cho DAD. |
+| Server | `C9500-24Y4C` | Hai chassis StackWise Virtual. Mỗi chassis dùng `Hu25` và `Hu26` cho SVL; cổng SFP28 số `24` cho DAD. |
+| Access | `C9300L-24P` | StackWise-320. Dùng `Gi1/0/24` và `Gi2/0/24` vào `Port-channel1` với LACP `active`; trunk mang tối thiểu VLAN `1000`. |
+
+Các tên như `Hu49`, `Hu25` và số cổng SFP28 trong bảng là chỉ số profile. Trước khi cấu hình, app lấy tên interface đầy đủ từ từng chassis/member, xác nhận interface tồn tại và kiểm tra tốc độ, loại transceiver theo profile. Không áp cấu hình SVL/DAD khi thiếu cổng hoặc thông số quang không đạt.
+
+Sơ đồ Server dùng đúng số cổng của `C9500-24Y4C`; không dùng sơ đồ của model 48 cổng. Tham khảo [Cisco Catalyst 9500 Hardware Installation Guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/hardware/install/b_catalyst_9500_hig/9500_product-overview.html) và [Cisco StackWise Virtual Configuration Guide](https://www.cisco.com/c/en/us/td/docs/switches/lan/catalyst9500/software/release/17-17/configuration_guide/ha/b_1717_ha_9500_cg/configuring_cisco_stackwise_virtual.html).
+
+## Cấu hình quản trị
+
+### OOB và SSH
+
+- Cấu hình `GigabitEthernet0/0` trong `Mgmt-vrf`, dùng `ip address dhcp` và `no shutdown`.
+- Đọc lại địa chỉ DHCP và trạng thái interface sau khi áp cấu hình.
+- Cấu hình SSH phiên bản 2, VTY local login và dùng tài khoản local do HYA cấp; xác thực SSH OOB thật từ máy chạy app.
+- Host key SSH phải được HYA xác minh và cài vào `known_hosts`; app từ chối key chưa tin cậy hoặc bị đổi.
+- Mật khẩu chỉ được dùng cho phiên cấu hình/kiểm tra cần thiết. Không ghi mật khẩu hoặc password hash vào log, báo cáo hay file inventory.
+- Báo cáo chỉ ghi kết quả kiểm tra SSH, không ghi thông tin xác thực.
+
+### Access VLAN và uplink
+
+- Cụm access đầu tiên nhận `10.17.196.105/24` trên `Vlan1000`; các cụm tiếp theo lần lượt nhận `.106`, `.107` theo thứ tự cố định trong inventory.
+- Default gateway là `10.17.196.1`; profile access hoạt động ở Layer 2.
+- Tạo `Port-channel1` và cấu hình `Gi1/0/24`, `Gi2/0/24` vào channel group với LACP `active`.
+- Cấu hình uplink dạng trunk. VLAN `1000` luôn được cho phép; chỉ thêm VLAN khác nếu có trong inventory đã duyệt.
+- Áp `port-channel load-balance src-dst-ip` ở global configuration.
+- Khi chạy lại một cụm đã triển khai, app giữ nguyên IP đã cấp cho cụm đó; không cấp địa chỉ kế tiếp hoặc đổi IP chỉ vì chạy lại.
+
+## Trình tự áp dụng và nghiệm thu
+
+App cần lưu kết quả theo từng cụm và từng bước, để vendor biết cấu hình nào đã hoàn tất nếu console bị ngắt giữa chừng. Mỗi lần chạy phải kiểm tra cấu hình hiện tại trước khi thay đổi để hỗ trợ chạy lại an toàn và giữ nguyên IP đã cấp.
+
+### C9500 StackWise Virtual
+
+Sau khi app stage đủ hai chassis, vendor rà cáp và reboot theo runbook HYA. Sau khi cặp khởi động lại, app kiểm tra:
+
+- Đúng hai serial và một Active/một Standby ở trạng thái Ready.
+- Cùng model/domain/IOS XE như trạng thái stage; hai cổng SVL của từng chassis Up/Ready.
+- DAD up trên đúng cổng profile của cả hai chassis.
+- Mgmt-vrf có IP DHCP, interface up/up và SSHv2. Nút SSH OOB riêng xác thực tài khoản local.
+
+### C9300L access stack
+
+App kiểm tra:
+
+- Đúng hai member inventory trong StackWise-320 và cả hai Ready.
+- Cả hai uplink đã bundle vào `Port-channel1` và port-channel hoạt động.
+- `Vlan1000` lên với đúng địa chỉ IP của cụm.
+- Có thể tới gateway `10.17.196.1`.
+- OOB nhận địa chỉ DHCP, interface up/up và SSHv2 bật. Nút SSH OOB riêng xác thực tài khoản local.
+
+Team HYA xác nhận riêng rằng SSH tới IP VLAN `1000` truy cập được từ mạng quản trị thực tế. IP DHCP trên `Gi0/0` là đường OOB; đây là đường kiểm tra và quản trị riêng với IP VLAN `1000`.
+
+## Inventory và báo cáo
+
+Inventory tối thiểu cần chứa:
+
+- Mã/tên cụm, vai trò, model mong đợi và thứ tự cấp IP access.
+- Danh sách thiết bị/chassis dự kiến và serial nếu đã biết.
+- VLAN bổ sung được duyệt cho trunk, nếu có.
+- Thông tin tài khoản local được cấp theo cơ chế bảo mật phù hợp; không lưu mật khẩu dạng rõ trong inventory.
+
+Báo cáo theo cụm ghi nhận PID, serial, IOS XE, interface được nhận diện, kết quả từng bước cấu hình và nghiệm thu, địa chỉ OOB DHCP, IP VLAN `1000` (đối với access), thời điểm chạy và lỗi cần xử lý. Không ghi mật khẩu hoặc password hash.
+
+## Pilot và tiêu chí bàn giao
+
+Pilot trước khi giao vendor gồm:
+
+1. Dùng C9300L đang kết nối Mac để kiểm tra nhận diện console và đọc địa chỉ IP DHCP.
+2. Chạy trên access stack hai member.
+3. Chạy một cặp cho mỗi model C9500: `C9500-48Y4C` và `C9500-24Y4C`.
+4. Xác nhận app dừng đúng khi chọn sai model hoặc thiếu interface.
+5. Ngắt console giữa chừng để xác nhận app báo trạng thái từng bước và có thể tiếp tục an toàn.
+6. Chạy lại cụm access để xác nhận IP đã cấp được giữ nguyên.
+
+Gói bàn giao gồm app chạy offline trên Windows và macOS, inventory, guide cho vendor và báo cáo triển khai theo cụm. Chưa có switch vật lý trong môi trường phát triển này; test phần mềm không thay thế các pilot phần cứng và xác nhận SSH từ mạng HYA.
