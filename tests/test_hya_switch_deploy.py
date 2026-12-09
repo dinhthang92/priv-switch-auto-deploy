@@ -491,6 +491,35 @@ class SerialConsoleTests(unittest.TestCase):
             console.serial.writes,
         )
 
+    def test_resumes_when_switch_is_waiting_for_enable_secret_confirmation(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=["AcceptedSecret1!"])
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Confirm enable secret:", "setup_enable_secret_confirm"),
+            ("Would you like to enter the initial configuration dialog? [yes/no]:", "initial_config"),
+            ("Would you like to terminate autoinstall? [yes]:", "autoinstall_confirm"),
+            ("Switch#", "prompt"),
+        ])
+
+        console.connect_and_enable()
+
+        self.assertEqual(
+            [b"\r\n", b"AcceptedSecret1!\r\n", b"no\r\n", b"yes\r\n"],
+            console.serial.writes,
+        )
+        console.input_provider.assert_called_once_with(
+            "Switch đang chờ xác nhận enable secret:", True
+        )
+
     def test_first_boot_terminates_autoinstall_after_confirming_secret(self):
         class FakeSerial:
             def __init__(self):

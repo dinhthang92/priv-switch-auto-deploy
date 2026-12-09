@@ -733,6 +733,37 @@ class SerialConsole:
             if state == "autoinstall_confirm":
                 self.serial.write(b"yes\r\n")
                 continue
+            if state == "setup_enable_secret_confirm":
+                # A prior app run may have stopped after IOS XE accepted the first entry.
+                # Resume only the pending confirmation, requested through the masked dialog.
+                for attempt in range(3):
+                    confirmation = self._ask(
+                        "Switch đang chờ xác nhận enable secret:", password=True
+                    )
+                    if not confirmation:
+                        raise AppError("Enable secret xác nhận không được để trống; app chưa gửi giá trị.")
+                    self.serial.write(confirmation.encode() + b"\r\n")
+                    confirmation = ""
+                    response, state = self._read_until_state(timeout=30)
+                    if state != "setup_enable_secret_confirm":
+                        break
+                    if attempt == 2:
+                        raise AppError(
+                            "Switch vẫn chờ xác nhận enable secret sau 3 lần; app chưa gửi lệnh cấu hình."
+                        )
+                if state == "setup_enable_secret":
+                    continue
+                response, state = self._continue_known_boot_prompts(response, state)
+                if state == "prompt":
+                    if re.search(r"(?m)>\s*$", response):
+                        self._enable()
+                    return
+                if state == "setup_enable_secret":
+                    continue
+                raise AppError(
+                    "Switch không trở về CLI sau bước xác nhận enable secret; "
+                    "app dừng trước khi gửi lệnh cấu hình."
+                )
             if state == "setup_enable_secret":
                 for attempt in range(3):
                     secret = self._ask("Enable secret mới cho switch:", password=True)
