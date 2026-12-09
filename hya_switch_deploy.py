@@ -917,7 +917,12 @@ class SerialConsole:
         if CLI_ERROR_RE.search(response):
             if sensitive:
                 raise AppError("Switch báo lỗi khi nhận lệnh chứa thông tin bảo mật; giá trị không được ghi lại.")
-            raise AppError(f"Switch báo lỗi CLI khi chạy lệnh: {command}")
+            error_line = next(
+                (line.strip()[:180] for line in response.splitlines() if CLI_ERROR_RE.match(line)),
+                "",
+            )
+            detail = f" — {error_line}" if error_line else ""
+            raise AppError(f"Switch báo lỗi CLI khi chạy lệnh: {command}{detail}")
         return response
 
 
@@ -1373,6 +1378,7 @@ def run_preflight(
     progress_callback: Callable[[str], None] | None = None,
 ) -> tuple[DeviceFacts, list[str], Path]:
     console = SerialConsole(port, input_provider=input_provider, progress_callback=progress_callback)
+    facts: DeviceFacts | None = None
     try:
         console.connect_and_enable()
         facts = collect_facts(console, cluster)
@@ -1380,6 +1386,9 @@ def run_preflight(
         outcome = "preflight_passed" if not errors else "preflight_failed"
         report = save_report(cluster, port, facts, errors, outcome)
         return facts, errors, report
+    except AppError as exc:
+        report = save_report(cluster, port, facts, [str(exc)], "preflight_error")
+        raise AppError(f"{exc}\nBáo cáo: {report}") from exc
     finally:
         console.close()
 

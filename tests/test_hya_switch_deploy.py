@@ -315,6 +315,82 @@ class SerialConsoleTests(unittest.TestCase):
             console.serial.events,
         )
 
+    def test_command_includes_safe_cisco_cli_error_detail(self):
+        class FakeSerial:
+            def reset_input_buffer(self):
+                pass
+
+            def write(self, _value):
+                pass
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.progress_callback = None
+        console._read_until_state = Mock(return_value=(
+            "Switch#show ip ssh\n% Invalid input detected at '^' marker.\nSwitch#",
+            "prompt",
+        ))
+
+        with self.assertRaisesRegex(
+            app.AppError,
+            r"show ip ssh — % Invalid input detected at '\^' marker\.",
+        ):
+            console.command("show ip ssh")
+
+    def test_sensitive_command_hides_cisco_cli_error_detail(self):
+        class FakeSerial:
+            def reset_input_buffer(self):
+                pass
+
+            def write(self, _value):
+                pass
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.progress_callback = None
+        console._read_until_state = Mock(return_value=(
+            "Switch#username hya-admin secret 0 value\n% Invalid input\nSwitch#",
+            "prompt",
+        ))
+
+        with self.assertRaisesRegex(app.AppError, "thông tin bảo mật") as caught:
+            console.command("username hya-admin secret 0 value", sensitive=True)
+        self.assertNotIn("Invalid input", str(caught.exception))
+
+    def test_run_preflight_saves_report_when_console_command_fails(self):
+        class FakeConsole:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def connect_and_enable(self):
+                pass
+
+            def command(self, command, **_kwargs):
+                raise app.AppError(
+                    f"Switch báo lỗi CLI khi chạy lệnh: {command} — % Invalid input"
+                )
+
+            def close(self):
+                pass
+
+        cluster = {
+            "id": "access-01", "name": "Access 01", "role": "access",
+            "model": "C9300L-24P", "enabled": True,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(app, "REPORT_DIR", Path(tmp)),
+                patch.object(app, "SerialConsole", FakeConsole),
+            ):
+                with self.assertRaisesRegex(app.AppError, "Báo cáo:") as caught:
+                    app.run_preflight(cluster, "/dev/fake")
+            report_path = Path(str(caught.exception).split("Báo cáo: ", 1)[1])
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+
+        self.assertEqual("preflight_error", report["outcome"])
+        self.assertIn("% Invalid input", report["errors"][0])
+        self.assertIsNone(report["device"])
+
     def test_normalizes_ansi_and_carriage_return_around_console_prompts(self):
         class FakeSerial:
             def __init__(self, data):
