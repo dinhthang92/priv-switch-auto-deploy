@@ -134,6 +134,46 @@ PID: PWR-C1-350WAC-P, VID: V01, SN: POWERSUPPLY
         self.assertEqual("192.0.2.33", facts.oob_ip)
         self.assertTrue(facts.oob_up_up)
 
+    def test_collect_facts_continues_when_terminal_length_is_rejected(self):
+        class FakeConsole:
+            def __init__(self):
+                self.commands = []
+                self.progress_callback = None
+
+            def command(self, command, **_kwargs):
+                self.commands.append(command)
+                if command == "terminal length 0":
+                    raise app.AppError(
+                        "Switch báo lỗi CLI khi chạy lệnh: terminal length 0 — "
+                        "% Invalid input detected at '^' marker."
+                    )
+                return {
+                    "show version": VERSION,
+                    "show inventory": INVENTORY,
+                    "show interfaces status": INTERFACES,
+                    "show ip interface brief": "GigabitEthernet0/0 192.0.2.33 YES DHCP up up\n",
+                    "show ip ssh": "SSH Enabled - version 2.0\n",
+                }.get(command, "")
+
+        console = FakeConsole()
+        facts = app.collect_facts(console, {"model": "C9300L-24P"})
+
+        self.assertEqual("C9300L-24P", facts.pid)
+        self.assertIn("show version", console.commands)
+        self.assertIn("show ip ssh", console.commands)
+
+    def test_collect_facts_does_not_hide_other_paging_command_errors(self):
+        class FakeConsole:
+            progress_callback = None
+
+            def command(self, command, **_kwargs):
+                if command == "terminal length 0":
+                    raise app.AppError("console transport timed out")
+                return ""
+
+        with self.assertRaisesRegex(app.AppError, "timed out"):
+            app.collect_facts(FakeConsole(), {"model": "C9300L-24P"})
+
     def test_reads_model_serial_ios_and_ports(self):
         facts = app.parse_facts(
             VERSION, INVENTORY, INTERFACES,

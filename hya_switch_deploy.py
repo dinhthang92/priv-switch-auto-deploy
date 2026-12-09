@@ -1063,7 +1063,19 @@ def choose_port(explicit: str | None) -> str:
 
 
 def collect_facts(console: SerialConsole, cluster: dict[str, Any]) -> DeviceFacts:
-    console.command("terminal length 0")
+    try:
+        console.command("terminal length 0")
+    except AppError as exc:
+        # Pagination is optional: some IOS XE prompts reject this convenience
+        # command. SerialConsole already advances through --More-- safely.
+        if not (
+            str(exc).startswith("Switch báo lỗi CLI khi chạy lệnh: terminal length 0")
+            and "% Invalid input detected" in str(exc)
+        ):
+            raise
+        progress = getattr(console, "progress_callback", None)
+        if progress:
+            progress("Switch từ chối terminal length 0; app sẽ xử lý --More-- khi đọc output.")
     version = console.command("show version")
     inventory = console.command("show inventory")
     interfaces = console.command("show interfaces status")
@@ -1253,7 +1265,6 @@ def verify_svl(
     errors: list[str] = []
     try:
         console.connect_and_enable()
-        console.command("terminal length 0")
         facts = collect_facts(console, cluster)
         for command in (
             "show switch",
@@ -1437,7 +1448,6 @@ def stage_svl(
     steps: list[str] = []
     try:
         console.connect_and_enable()
-        console.command("terminal length 0")
         current = collect_facts(console, cluster)
         current_errors = validate_device(cluster, current)
         if target_serial.upper() not in {serial.upper() for serial in current.serials}:
@@ -1541,7 +1551,6 @@ def preconfigure_access_member(
     console = SerialConsole(port, input_provider=input_provider, progress_callback=progress_callback)
     try:
         console.connect_and_enable()
-        console.command("terminal length 0")
         current = collect_facts(console, cluster)
         errors = validate_access_member_preconfig(cluster, current)
         if errors or current.serials != facts.serials or current.pid != facts.pid:
@@ -1685,7 +1694,6 @@ def reload_and_verify_access_member(
     errors: list[str] = []
     try:
         console.connect_and_enable()
-        console.command("terminal length 0")
         before = collect_facts(console, cluster)
         validation = validate_access_member_preconfig(cluster, before)
         if validation or before.serials != [serial]:
@@ -1724,7 +1732,6 @@ def reload_and_verify_access_member(
             raise AppError("Console chưa trở về trạng thái khởi động có thể nhận diện sau reload.")
         # Re-run the standard login/enable flow. Local credentials are requested in masked UI dialogs.
         console.connect_and_enable()
-        console.command("terminal length 0")
         facts = collect_facts(console, cluster)
         validation = validate_access_member_preconfig(cluster, facts)
         if validation or facts.serials != [serial]:
@@ -1784,7 +1791,6 @@ def apply_access(
     steps: list[str] = []
     try:
         console.connect_and_enable()
-        console.command("terminal length 0")
         # Re-read identity immediately before applying; do not rely on a stale preflight.
         current = collect_facts(console, cluster)
         errors = validate_device(cluster, current)

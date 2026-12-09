@@ -115,7 +115,9 @@ LANG = {
         "review_apply": "Rà soát trước khi áp · {name}",
         "continue_confirm": "Tiếp tục xác nhận",
         "confirm_apply_title": "Xác nhận áp cấu hình",
-        "confirm_apply_prompt": "Nhập chính xác {text} để gửi lệnh tới switch:",
+        "confirm_apply_prompt": "Sắp gửi cấu hình cho cụm {name} ({model}), VLAN 1000 sẽ dùng IP {ip}. App chỉ lưu cấu hình sau khi đọc lại đạt. Tiếp tục?",
+        "confirm_send": "Xác nhận và gửi lệnh",
+        "cancel_action": "Hủy",
         "cancelled": "Đã hủy · chưa gửi lệnh cấu hình",
         "locked_message": "Cụm ví dụ đang bị khóa. Sửa inventory đã duyệt và bật enabled trước khi triển khai.",
         "need_preflight_apply": "Chạy nhận diện thành công trước khi áp cấu hình.",
@@ -128,7 +130,7 @@ LANG = {
         "preconfig_public_key": "SSH public key / Cisco key-hash",
         "preconfig_continue": "Xem lệnh & tiếp tục",
         "preconfig_confirm_title": "Xác nhận pre-config member",
-        "preconfig_confirm_prompt": "Nhập chính xác {text} để cấu hình PID {pid}, serial {serial}:",
+        "preconfig_confirm_prompt": "Sắp cấu hình PID {pid}, serial {serial}, tạo tài khoản SSH {username}, bật đăng nhập local và đặt priority 15. App chỉ lưu sau khi đọc lại cấu hình đạt. Tiếp tục?",
         "preconfig_done": "Pre-config member đã lưu. Báo cáo: {report}",
         "status_preconfig_done": "Pre-config đã lưu · xem báo cáo và nghiệm thu SSH/OOB",
         "preconfig_need_identify": "Nhận diện đúng một member của profile access C9300L trước khi pre-config.",
@@ -136,7 +138,7 @@ LANG = {
         "reload_member": "Reload & kiểm tra lại",
         "busy_reload_member": "Đang reload và kiểm tra member",
         "reload_member_title": "Reload member đã pre-config",
-        "reload_member_prompt": "Nhập chính xác {text} để reload switch serial {serial}. Cấu hình đã lưu trước khi reload.",
+        "reload_member_prompt": "Switch serial {serial} sẽ khởi động lại. Cấu hình pre-config đã được lưu trước đó. Bắt đầu reload?",
         "reload_member_done": "Kết quả sau reload: {report}",
         "status_reload_member_done": "Reload xong · xem báo cáo và kiểm tra SSH OOB",
         "apply_done": "Hoàn tất bước apply. Báo cáo: {report}",
@@ -150,7 +152,7 @@ LANG = {
         "need_two_serials": "Khai báo đúng hai serial chassis trong inventory trước khi stage SVL.",
         "review_svl": "Rà soát SVL · {name} · {serial}",
         "confirm_stage_title": "Xác nhận stage",
-        "confirm_stage_prompt": "Nhập chính xác {text} để stage chassis này:",
+        "confirm_stage_prompt": "Sắp stage StackWise Virtual trên cụm {name}, chassis serial {serial}. Tiếp tục?",
         "busy_stage": "Đang stage cấu hình StackWise Virtual",
         "stage_done": "Đã stage chassis. Báo cáo: {report}",
         "status_stage_done": "Đã stage chassis này · xem nhật ký để biết còn chassis nào",
@@ -238,7 +240,9 @@ LANG = {
         "review_apply": "Review before applying · {name}",
         "continue_confirm": "Continue to confirmation",
         "confirm_apply_title": "Confirm configuration",
-        "confirm_apply_prompt": "Type {text} exactly to send commands to the switch:",
+        "confirm_apply_prompt": "This will send the configuration to cluster {name} ({model}) and assign VLAN 1000 IP {ip}. The app saves only after read-back succeeds. Continue?",
+        "confirm_send": "Confirm and send",
+        "cancel_action": "Cancel",
         "cancelled": "Cancelled · no configuration commands sent",
         "locked_message": "This sample cluster is locked. Update the approved inventory and set enabled before deployment.",
         "need_preflight_apply": "Run a successful identification before applying configuration.",
@@ -251,7 +255,7 @@ LANG = {
         "preconfig_public_key": "SSH public key / Cisco key-hash",
         "preconfig_continue": "Review commands & continue",
         "preconfig_confirm_title": "Confirm member pre-config",
-        "preconfig_confirm_prompt": "Type {text} exactly to configure PID {pid}, serial {serial}:",
+        "preconfig_confirm_prompt": "This will configure PID {pid}, serial {serial}, create SSH account {username}, enable local login, and set priority 15. The app saves only after read-back succeeds. Continue?",
         "preconfig_done": "Member pre-config saved. Report: {report}",
         "status_preconfig_done": "Pre-config saved · review the report and verify SSH/OOB",
         "preconfig_need_identify": "Identify exactly one member of a C9300L access profile before pre-configuring it.",
@@ -259,7 +263,7 @@ LANG = {
         "reload_member": "Reload & recheck member",
         "busy_reload_member": "Reloading and checking the member",
         "reload_member_title": "Reload the pre-configured member",
-        "reload_member_prompt": "Type {text} exactly to reload switch serial {serial}. Configuration was saved before reload.",
+        "reload_member_prompt": "Switch serial {serial} will reboot. Its pre-configuration was saved earlier. Start reload?",
         "reload_member_done": "Post-reload result: {report}",
         "status_reload_member_done": "Reload complete · review the report and verify OOB SSH",
         "apply_done": "Apply step complete. Report: {report}",
@@ -273,7 +277,7 @@ LANG = {
         "need_two_serials": "Add exactly two chassis serials to inventory before staging SVL.",
         "review_svl": "Review SVL · {name} · {serial}",
         "confirm_stage_title": "Confirm SVL staging",
-        "confirm_stage_prompt": "Type {text} exactly to stage this chassis:",
+        "confirm_stage_prompt": "This will stage StackWise Virtual on cluster {name}, chassis serial {serial}. Continue?",
         "busy_stage": "Staging StackWise Virtual configuration",
         "stage_done": "Chassis staged. Report: {report}",
         "status_stage_done": "This chassis is staged · see activity log for the remaining chassis",
@@ -536,6 +540,34 @@ class PlanDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         cancel.clicked.connect(self.reject)
+        layout.addWidget(buttons)
+
+
+class ConfirmationDialog(QDialog):
+    """A clear yes/no gate for a reviewed device change; never asks users to type a token."""
+
+    def __init__(self, title: str, message: str, locale: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setMinimumWidth(440)
+        layout = QVBoxLayout(self)
+        prompt = QLabel(message)
+        prompt.setWordWrap(True)
+        layout.addWidget(prompt)
+
+        buttons = QDialogButtonBox()
+        self.confirm_button = buttons.addButton(
+            LANG[locale]["confirm_send"], QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        self.confirm_button.setObjectName("primaryButton")
+        self.cancel_button = buttons.addButton(
+            LANG[locale]["cancel_action"], QDialogButtonBox.ButtonRole.RejectRole
+        )
+        self.cancel_button.setDefault(True)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        self.confirm_button.clicked.connect(self.accept)
+        self.cancel_button.clicked.connect(self.reject)
         layout.addWidget(buttons)
 
 
@@ -1034,6 +1066,10 @@ class MainWindow(QMainWindow):
         self._log(self.t("error_log", message=message))
         self._set_status(self.t("error_status"))
 
+    def _confirm_action(self, title: str, message: str) -> bool:
+        dialog = ConfirmationDialog(title, message, self.locale, parent=self)
+        return dialog.exec() == QDialog.DialogCode.Accepted
+
     def browse_inventory(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self, self.t("browse_title"), str(Path(self.inventory_path.text()).parent), self.t("inventory_filter")
@@ -1264,11 +1300,11 @@ class MainWindow(QMainWindow):
                       parent=self).exec() != QDialog.DialogCode.Accepted:
             return
         expected_text = f"APPLY {cluster['id']}"
-        value, accepted = QInputDialog.getText(
-            self, self.t("confirm_apply_title"),
-            self.t("confirm_apply_prompt", text=expected_text),
-        )
-        if not accepted or value.strip() != expected_text:
+        if not self._confirm_action(
+            self.t("confirm_apply_title"),
+            self.t("confirm_apply_prompt", name=cluster["name"], model=cluster["model"],
+                   ip=cluster.get("vlan1000_ip", "")),
+        ):
             self._set_status(self.t("cancelled"))
             return
         try:
@@ -1332,11 +1368,10 @@ class MainWindow(QMainWindow):
 
         serial = facts.serials[0]
         expected_text = f"PRECONFIGURE {cluster['id']} {serial}"
-        confirmation, accepted = QInputDialog.getText(
-            self, self.t("preconfig_confirm_title"),
-            self.t("preconfig_confirm_prompt", text=expected_text, pid=facts.pid, serial=serial),
-        )
-        if not accepted or confirmation.strip() != expected_text:
+        if not self._confirm_action(
+            self.t("preconfig_confirm_title"),
+            self.t("preconfig_confirm_prompt", pid=facts.pid, serial=serial, username=username),
+        ):
             self._set_status(self.t("cancelled"))
             return
         try:
@@ -1391,11 +1426,9 @@ class MainWindow(QMainWindow):
             return
         serial = saved["serial"]
         expected_text = f"RELOAD {serial}"
-        confirmation, accepted = QInputDialog.getText(
-            self, self.t("reload_member_title"),
-            self.t("reload_member_prompt", text=expected_text, serial=serial),
-        )
-        if not accepted or confirmation.strip() != expected_text:
+        if not self._confirm_action(
+            self.t("reload_member_title"), self.t("reload_member_prompt", serial=serial)
+        ):
             self._set_status(self.t("cancelled"))
             return
 
@@ -1456,11 +1489,10 @@ class MainWindow(QMainWindow):
                       parent=self).exec() != QDialog.DialogCode.Accepted:
             return
         expected_text = f"STAGE {cluster['id']} {serial}"
-        value, ok = QInputDialog.getText(
-            self, self.t("confirm_stage_title"),
-            self.t("confirm_stage_prompt", text=expected_text),
-        )
-        if not ok or value.strip() != expected_text:
+        if not self._confirm_action(
+            self.t("confirm_stage_title"),
+            self.t("confirm_stage_prompt", name=cluster["name"], serial=serial),
+        ):
             self._set_status(self.t("cancelled"))
             return
         try:

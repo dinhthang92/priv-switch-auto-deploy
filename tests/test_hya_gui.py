@@ -74,6 +74,19 @@ class DesktopWindowTests(unittest.TestCase):
                 )
                 window.close()
 
+    def test_confirmation_dialog_uses_clear_button_and_defaults_to_cancel(self):
+        for locale, confirm_label, cancel_label in (
+            ("vi", "Xác nhận và gửi lệnh", "Hủy"),
+            ("en", "Confirm and send", "Cancel"),
+        ):
+            dialog = hya_gui.ConfirmationDialog(
+                "Confirm", "Review the target and change.", locale
+            )
+            self.assertEqual(confirm_label, dialog.confirm_button.text())
+            self.assertEqual(cancel_label, dialog.cancel_button.text())
+            self.assertTrue(dialog.cancel_button.isDefault())
+            dialog.close()
+
     def test_task_completion_enables_preconfig_after_storing_facts(self):
         with tempfile.TemporaryDirectory() as tmp:
             app_dir = Path(tmp)

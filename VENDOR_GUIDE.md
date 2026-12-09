@@ -17,10 +17,10 @@ Dùng luồng này khi `C9300L-24P` đang chạy độc lập, trước khi ghé
 
 1. Chọn cụm access và chạy **Nhận diện & kiểm tra**. Nút **Pre-config member đầu** chỉ bật khi nhận diện chính xác một chassis `C9300L-24P`.
 2. Bấm **Pre-config member đầu**. Nhập username local gắn với key, domain SSH do HYA duyệt và một dòng OpenSSH `.pub` (`ssh-ed25519 <base64> ...`) hoặc Cisco key-hash (`ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`). Key-hash phải khớp username được cấp; fingerprint trần không đủ vì thiếu loại key. IOS XE cũ hơn 17.16.1 cần dùng RSA.
-3. Rà soát plan: secret và public key được che trong màn hình lệnh. Nhập `PRECONFIGURE <cluster-id> <serial>` đúng như app hiển thị.
+3. Rà soát plan: secret và public key được che trong màn hình lệnh. Bấm **Xác nhận và gửi lệnh** trong hộp thoại có PID/serial; không cần tự gõ mã xác nhận.
 4. Nếu switch hiện hỏi enable secret trong lần khởi động đầu, nhập secret mới hai lần vào hai ô che ký tự. Với Catalyst 9300 IOS XE 17.7+, secret cần 10–32 ký tự gồm chữ hoa, chữ thường và chữ số, không chứa từ `cisco`. App cho thử tối đa ba lần nếu nhập xác nhận không trùng hoặc IOS XE yêu cầu nhập lại. Nếu chạy lại và switch đang ở prompt `Confirm enable secret`, nhập lại chính secret đó một lần vào ô che ký tự để tiếp tục. App tự gửi Return khi IOS XE hiện `Press RETURN to get started`, xử lý initial configuration và kết thúc autoinstall trước khi vào CLI. Tiếp theo nhập mật khẩu user local mới hai lần. Hai giá trị không được lưu vào máy, inventory, nhật ký hoặc báo cáo.
 5. App tạo RSA host key 2048-bit nếu switch chưa có key; khi IOS XE hỏi modulus, app nhập `2048`, và nếu switch hỏi thay key đã có thì app trả lời `no`. App tiếp tục cấu hình member, đọc lại SSHv2, RSA host key, user, public key, VTY/console login, OOB DHCP và switch priority 15. Chỉ khi read-back đạt app mới lưu `running-config` vào `startup-config`.
-6. Sau khi đã xem kết quả lưu, bấm **Reload & kiểm tra lại**, nhập `RELOAD <serial>` và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
+6. Sau khi đã xem kết quả lưu, bấm **Reload & kiểm tra lại**, xác nhận switch serial đúng trong hộp thoại và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
 7. Xem báo cáo post-reload. Nếu OOB đã nhận DHCP và host key của switch đã được HYA xác minh trong `known_hosts` trên máy vendor, bấm **Kiểm tra đăng nhập SSH OOB** để thử đăng nhập thật.
 
 Luồng member đầu chưa cấu hình uplink stack hoặc IP `Vlan1000`. Ghép member thứ hai và hoàn thành cấu hình access stack theo inventory trước khi bàn giao cụm.
@@ -45,7 +45,7 @@ Luồng member đầu chưa cấu hình uplink stack hoặc IP `Vlan1000`. Ghép
 - Báo cáo nằm trong `Documents/HYA Switch Deploy/reports/` trên macOS hoặc thư mục dữ liệu app trên Windows. Nút **Mở báo cáo** mở thư mục báo cáo.
 - Nếu PID/serial/interface sai, dừng và chọn lại inventory/cổng; không xác nhận plan cho thiết bị không đúng.
 - Nếu app báo thiếu cổng, optic, OOB DHCP hoặc SSH, xử lý điều kiện đó rồi chạy lại nhận diện. Báo cáo có outcome và các bước đã hoàn tất để hỗ trợ resume.
-- `write memory` lưu cấu hình; không khởi động lại switch. Chỉ dùng hành động reload khi đã rà soát và xác nhận `RELOAD <serial>`.
+- `write memory` lưu cấu hình; không khởi động lại switch. Chỉ dùng hành động reload sau khi rà soát serial trong hộp thoại xác nhận.
 - SSH OOB chỉ chấp nhận host key đã được xác minh và có trong `known_hosts` của máy chạy app. Nếu host key đổi, dừng và xác minh qua HYA trước khi cập nhật trust.
 
 ### 6. Build app offline
@@ -73,10 +73,10 @@ Use this workflow while the `C9300L-24P` is standalone, before adding the second
 
 1. Select the access cluster and run **Identify & check**. **Pre-config first member** is enabled only after the app identifies exactly one `C9300L-24P` chassis.
 2. Click **Pre-config first member**. Enter the local username associated with the key, the HYA-approved SSH domain, and either an OpenSSH `.pub` line (`ssh-ed25519 <base64> ...`) or Cisco key-hash (`ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`). A key-hash must match the approved username and include its algorithm; a bare fingerprint is incomplete. IOS XE releases earlier than 17.16.1 require RSA.
-3. Review the plan. The secret and public key are redacted in the command preview. Type the exact `PRECONFIGURE <cluster-id> <serial>` text shown by the app.
+3. Review the plan. The secret and public key are redacted in the command preview. Click **Confirm and send** in the dialog that identifies the PID and serial; you do not need to type a confirmation token.
 4. If first boot asks for an enable secret, enter it twice in the masked fields. On Catalyst 9300 IOS XE 17.7+, it must be 10–32 characters with uppercase, lowercase, and a digit, and cannot contain `cisco`. The app allows up to three attempts if the confirmation does not match or IOS XE asks for another entry. If you retry and the switch is at `Confirm enable secret`, enter the same secret once in the masked field to resume. The app presses Return when IOS XE shows `Press RETURN to get started` and handles the initial-configuration and autoinstall prompts before entering the CLI. Then enter the new local-user password twice. These values are not saved to the computer, inventory, activity log, or report.
 5. If the switch has no RSA host key, the app creates a 2048-bit key. It enters `2048` at the IOS XE modulus prompt and answers `no` if asked to replace an existing key. The app then configures the member and reads back SSHv2, RSA host key, user, public key, VTY/console login, OOB DHCP, and switch priority 15. It saves the running configuration to startup configuration only after the read-back checks pass.
-6. After reviewing the saved result, click **Reload & recheck member**, type `RELOAD <serial>`, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
+6. After reviewing the saved result, click **Reload & recheck member**, confirm the switch serial in the dialog, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
 7. Review the post-reload report. If OOB received DHCP and HYA verified the switch host key in the vendor computer’s `known_hosts`, click **Test OOB SSH login** to test a real login.
 
 The first-member workflow does not configure stack uplinks or the `Vlan1000` IP. Add the second member and complete the access-stack configuration from inventory before handover.
@@ -101,7 +101,7 @@ The first-member workflow does not configure stack uplinks or the `Vlan1000` IP.
 - Reports are stored under `Documents/HYA Switch Deploy/reports/` on macOS or in the app data folder on Windows. **Open report** opens the report directory.
 - If PID, serial, or interface does not match, stop and select the correct inventory cluster/console port. Never confirm a plan for the wrong device.
 - If the app reports missing interfaces, optics, OOB DHCP, or SSH, resolve that condition and identify again. Reports record the outcome and completed steps to support safe resume.
-- `write memory` saves configuration; it does not reboot the switch. Use the reload action only after reviewing the device and confirming `RELOAD <serial>`.
+- `write memory` saves configuration; it does not reboot the switch. Use the reload action only after reviewing the switch serial in the confirmation dialog.
 - OOB SSH accepts only a host key that has been verified and is present in the app computer’s `known_hosts`. If the host key changes, stop and verify it with HYA before updating trust.
 
 ### 6. Build the offline app
