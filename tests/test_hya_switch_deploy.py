@@ -336,6 +336,59 @@ Po1 1000-1002,1200
 
 
 class SerialConsoleTests(unittest.TestCase):
+    def test_prompt_mode_distinguishes_config_submodes_from_privileged_exec(self):
+        for prompt, expected in (
+            ("Switch#", "privileged"),
+            ("Switch>", "user"),
+            ("Switch(config)#", "config"),
+            ("Switch(config-if)#", "config"),
+            ("Switch(config-line)#", "config"),
+            ("Switch(config-ssh-pubkey-user)#", "config"),
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(expected, app.SerialConsole._prompt_mode(prompt))
+
+    def test_connect_exits_interrupted_config_mode_before_returning(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Switch(config-line)#", "prompt"),
+            ("Switch#", "prompt"),
+        ])
+
+        console.connect_and_enable()
+
+        self.assertEqual([b"\r", b"end\r"], console.serial.writes)
+
+    def test_connect_stops_if_end_does_not_leave_config_mode(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Switch(config-if)#", "prompt"),
+            ("Switch(config-if)#", "prompt"),
+        ])
+
+        with self.assertRaisesRegex(app.AppError, "vẫn ở config mode"):
+            console.connect_and_enable()
+
+        self.assertEqual([b"\r", b"end\r"], console.serial.writes)
+
     def test_command_discards_stale_input_before_sending(self):
         class FakeSerial:
             def __init__(self):

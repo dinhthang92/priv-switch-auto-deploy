@@ -763,6 +763,19 @@ class SerialConsole:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
         return re.sub(r"[\x01-\x09\x0b-\x1f\x7f]", "", text)
 
+    @staticmethod
+    def _prompt_mode(response: str) -> str | None:
+        """Classify the final IOS prompt so config submodes are never mistaken for EXEC."""
+        lines = [line.strip() for line in response.replace("\r", "\n").splitlines() if line.strip()]
+        for line in reversed(lines):
+            if re.search(r"\(config(?:-[^)]+)?\)#\s*$", line, re.I):
+                return "config"
+            if re.search(r"#\s*$", line):
+                return "privileged"
+            if re.search(r">\s*$", line):
+                return "user"
+        return None
+
     def _read_until_state(self, timeout: float = 15) -> tuple[str, str]:
         chunks = bytearray()
         deadline = time.monotonic() + timeout
@@ -846,8 +859,7 @@ class SerialConsole:
                     continue
                 response, state = self._continue_known_boot_prompts(response, state)
                 if state == "prompt":
-                    if re.search(r"(?m)>\s*$", response):
-                        self._enable(secret_for_enable or None)
+                    self._ensure_privileged_exec(response, state, secret_for_enable or None)
                     secret_for_enable = ""
                     return
                 if state == "setup_enable_secret":
@@ -887,16 +899,14 @@ class SerialConsole:
                         raise AppError(firstboot_enable_secret_feedback(response))
                     response, state = self._continue_known_boot_prompts(response, state)
                     if state == "prompt":
-                        if re.search(r"(?m)>\s*$", response):
-                            self._enable(secret_for_enable or None)
+                        self._ensure_privileged_exec(response, state, secret_for_enable or None)
                         secret_for_enable = ""
                         return
                     raise AppError(
                         "Switch không trở về CLI sau khi nhận enable secret; app dừng để không trả lời nhầm prompt khởi tạo."
                     )
             if state == "prompt":
-                if re.search(r"(?m)[>#]\s*$", response) and not re.search(r"(?m)#\s*$", response):
-                    self._enable()
+                self._ensure_privileged_exec(response, state)
                 return
             if re.search(r"(?i)username|login\s*:\s*$", response):
                 username = self._ask("Tên đăng nhập console:")
@@ -908,10 +918,35 @@ class SerialConsole:
                 response, state = self._read_until_state(timeout=12)
                 if state == "auth":
                     raise AppError("Đăng nhập console chưa thành công; xác thực lại bằng terminal ngoài app.")
-                if re.search(r"(?m)>\s*$", response):
-                    self._enable()
+                self._ensure_privileged_exec(response, state)
                 return
         raise AppError("Không xác định được prompt CLI; hãy đăng nhập thủ công rồi chạy lại.")
+
+    def _ensure_privileged_exec(
+        self, response: str, state: str, known_password: str | None = None,
+    ) -> None:
+        """Exit any interrupted config context and require a real privileged EXEC prompt."""
+        if state != "prompt":
+            raise AppError("Không nhận được prompt CLI sau đăng nhập console.")
+        mode = self._prompt_mode(response)
+        if mode == "config":
+            if self.progress_callback:
+                self.progress_callback("Đang thoát config mode về privileged EXEC")
+            self.serial.write(b"end" + SERIAL_LINE_ENDING)
+            response, state = self._read_until_state(timeout=10)
+            mode = self._prompt_mode(response) if state == "prompt" else None
+            if mode != "privileged":
+                raise AppError(
+                    "Switch vẫn ở config mode sau lệnh end; app dừng trước khi gửi lệnh đọc hoặc cấu hình."
+                )
+            return
+        if mode == "user":
+            self._enable(known_password)
+            return
+        if mode != "privileged":
+            raise AppError(
+                "Không xác nhận được privileged EXEC prompt (#); app dừng trước khi gửi lệnh."
+            )
 
     def _continue_known_boot_prompts(self, response: str, state: str) -> tuple[str, str]:
         """Advance only through known, non-configuration first-boot prompts."""
@@ -930,16 +965,16 @@ class SerialConsole:
     def _enable(self, known_password: str | None = None) -> None:
         self.serial.write(b"enable" + SERIAL_LINE_ENDING)
         response, state = self._read_until_state(timeout=10)
-        if state == "prompt" and re.search(r"(?m)#\s*$", response):
+        if state == "prompt" and self._prompt_mode(response) == "privileged":
             return
         for attempt in range(3):
-            returned_to_user_exec = state == "prompt" and re.search(r"(?m)>\s*$", response)
+            returned_to_user_exec = state == "prompt" and self._prompt_mode(response) == "user"
             if returned_to_user_exec:
                 # A rejected enable password returns to Switch>; issue enable again
                 # before asking the next masked password entry.
                 self.serial.write(b"enable" + SERIAL_LINE_ENDING)
                 response, state = self._read_until_state(timeout=10)
-                if state == "prompt" and re.search(r"(?m)#\s*$", response):
+                if state == "prompt" and self._prompt_mode(response) == "privileged":
                     return
             waiting_for_password = state == "auth" and re.search(
                 r"(?i)password\s*:\s*$", response
@@ -958,7 +993,7 @@ class SerialConsole:
             self.serial.write(password.encode() + SERIAL_LINE_ENDING)
             password = ""
             response, state = self._read_until_state(timeout=10)
-            if state == "prompt" and re.search(r"(?m)#\s*$", response):
+            if state == "prompt" and self._prompt_mode(response) == "privileged":
                 return
         raise AppError(
             "Switch không chấp nhận enable secret sau 3 lần; app dừng và chưa gửi lệnh cấu hình."
