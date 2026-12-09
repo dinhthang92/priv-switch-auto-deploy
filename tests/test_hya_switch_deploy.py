@@ -3,7 +3,7 @@ import base64
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import hya_switch_deploy as app
 
@@ -551,6 +551,60 @@ class SerialConsoleTests(unittest.TestCase):
         )
         console.input_provider.assert_called_once_with(
             "Switch đang chờ xác nhận enable secret:", True
+        )
+
+    def test_enable_retries_after_switch_returns_to_user_exec(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=["wrong-value", "AcceptedSecret1!"])
+        console._read_until_state = Mock(side_effect=[
+            ("Password:", "auth"),
+            ("Switch>", "prompt"),
+            ("Switch#", "prompt"),
+        ])
+
+        console._enable()
+
+        self.assertEqual(
+            [b"enable\r\n", b"wrong-value\r\n", b"AcceptedSecret1!\r\n"],
+            console.serial.writes,
+        )
+        console.input_provider.assert_has_calls([
+            call("Enable secret (giá trị đã đặt trong bước khởi tạo):", True),
+            call("Switch từ chối; nhập lại enable secret đã đặt lúc khởi tạo:", True),
+        ])
+
+    def test_enable_stops_after_three_rejected_attempts_without_config_commands(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=["wrong-one", "wrong-two", "wrong-three"])
+        console._read_until_state = Mock(side_effect=[
+            ("Password:", "auth"),
+            ("Switch>", "prompt"),
+            ("Switch>", "prompt"),
+            ("Switch>", "prompt"),
+        ])
+
+        with self.assertRaisesRegex(app.AppError, "không chấp nhận enable secret sau 3 lần"):
+            console._enable()
+
+        self.assertEqual(
+            [b"enable\r\n", b"wrong-one\r\n", b"wrong-two\r\n", b"wrong-three\r\n"],
+            console.serial.writes,
         )
 
     def test_first_boot_terminates_autoinstall_after_confirming_secret(self):

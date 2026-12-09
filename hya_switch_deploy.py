@@ -843,12 +843,32 @@ class SerialConsole:
     def _enable(self, known_password: str | None = None) -> None:
         self.serial.write(b"enable\r\n")
         response, state = self._read_until_state(timeout=10)
-        if state == "auth" and re.search(r"(?i)password\s*:\s*$", response):
-            password = known_password or self._ask("Enable password:", password=True)
+        if state == "prompt" and re.search(r"(?m)#\s*$", response):
+            return
+        for attempt in range(3):
+            waiting_for_password = state == "auth" and re.search(
+                r"(?i)password\s*:\s*$", response
+            )
+            returned_to_user_exec = state == "prompt" and re.search(r"(?m)>\s*$", response)
+            if not (waiting_for_password or returned_to_user_exec):
+                raise AppError("Không nhận được prompt enable password; app dừng trước khi cấu hình.")
+            if attempt == 0 and known_password:
+                password = known_password
+            else:
+                prompt = (
+                    "Enable secret (giá trị đã đặt trong bước khởi tạo):"
+                    if attempt == 0
+                    else "Switch từ chối; nhập lại enable secret đã đặt lúc khởi tạo:"
+                )
+                password = self._ask(prompt, password=True)
             self.serial.write(password.encode() + b"\r\n")
+            password = ""
             response, state = self._read_until_state(timeout=10)
-        if state != "prompt" or not re.search(r"(?m)#\s*$", response):
-            raise AppError("Không vào được privileged EXEC (#); không tiếp tục cấu hình.")
+            if state == "prompt" and re.search(r"(?m)#\s*$", response):
+                return
+        raise AppError(
+            "Switch không chấp nhận enable secret sau 3 lần; app dừng và chưa gửi lệnh cấu hình."
+        )
 
     def command(
         self, command: str, timeout: float = 20, *, sensitive: bool = False,

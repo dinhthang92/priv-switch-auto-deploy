@@ -7,7 +7,7 @@
 1. Mở `HYA-Switch-Deploy.app` trên macOS hoặc `HYA-Switch-Deploy.exe` trên Windows. App dùng giao diện Tiếng Việt lần đầu; đổi sang **English** ở góc trên phải nếu cần.
 2. Mở inventory HYA đã duyệt. File inventory mẫu được khóa và không thể triển khai.
 3. Cắm cáp USB-console, mở app, bấm **Quét cổng**. Nếu có nhiều cổng, chọn đúng cổng console; app tự chọn nếu chỉ có một.
-4. Chọn đúng cụm theo inventory rồi bấm **Nhận diện & kiểm tra**. Chỉ tiếp tục khi PID, serial, IOS XE và cổng hiển thị đúng thiết bị đang cắm console.
+4. Chọn đúng cụm theo inventory rồi bấm **Nhận diện & kiểm tra**. Chỉ tiếp tục khi PID, serial, IOS XE và cổng hiển thị đúng thiết bị đang cắm console. Nếu CLI đang ở `Switch>`, nhập enable secret vào ô che ký tự để app vào chế độ đọc; app cho thử tối đa ba lần và dừng trước cấu hình nếu switch từ chối.
 
 Không nhập mật khẩu vào inventory. Không gửi SSH private key cho app hoặc qua chat; app chỉ cần public key dạng `.pub`.
 
@@ -63,7 +63,7 @@ Luồng member đầu chưa cấu hình uplink stack hoặc IP `Vlan1000`. Ghép
 1. Open `HYA-Switch-Deploy.app` on macOS or `HYA-Switch-Deploy.exe` on Windows. The first-run interface is Vietnamese; select **English** in the top-right corner if needed.
 2. Load the HYA-approved inventory. The sample inventory is locked and cannot be deployed.
 3. Connect the USB console cable and click **Scan ports**. Select the correct console adapter if several ports appear; the app selects it automatically when there is only one.
-4. Select the inventory cluster and click **Identify & check**. Continue only when PID, serial, IOS XE, and interfaces match the device connected to the console.
+4. Select the inventory cluster and click **Identify & check**. Continue only when PID, serial, IOS XE, and interfaces match the device connected to the console. If the CLI is at `Switch>`, enter the enable secret in the masked field so the app can enter privileged read mode; it allows up to three attempts and stops before configuration if the switch rejects it.
 
 Do not put passwords in inventory. Never provide an SSH private key to the app or through chat; the app only needs the `.pub` public key.
 
