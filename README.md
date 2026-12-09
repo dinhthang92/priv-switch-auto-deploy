@@ -2,7 +2,7 @@
 
 ## Bản app hiện có
 
-Repo có app desktop mở cửa sổ trong `hya_gui.py` và backend triển khai trong `hya_switch_deploy.py`. Giao diện hỗ trợ Tiếng Việt và English, mặc định Tiếng Việt; lựa chọn ngôn ngữ được lưu trên máy. Cửa sổ cho chọn inventory/cụm, quét cổng console, xem nhận diện và duyệt lệnh trước khi áp. App áp cấu hình access C9300L, stage SVL/DAD/OOB từng chassis C9500, nghiệm thu cặp C9500 sau reboot, kiểm tra đăng nhập SSH OOB và ghi báo cáo JSON không chứa thông tin xác thực.
+Repo có app desktop mở cửa sổ trong `hya_gui.py` và backend triển khai trong `hya_switch_deploy.py`. Giao diện hỗ trợ Tiếng Việt và English, mặc định Tiếng Việt; lựa chọn ngôn ngữ được lưu trên máy. Cửa sổ cho chọn inventory/cụm, quét cổng console, nhận diện PID/serial/IOS XE/interface, xem trước lệnh và xác nhận trước khi áp. Với C9300L, app có luồng pre-config riêng cho member đầu tiên trước khi ghép stack; tạo user local, SSHv2, public key, login local cho VTY/console, priority 15 và OOB DHCP. App có thể lưu cấu hình sau read-back rồi reload riêng và đọc lại sau boot. Luồng access stack hai member áp VLAN/SVI/Port-channel; C9500 stage SVL/DAD từng chassis, nghiệm thu cặp sau reboot. Báo cáo JSON không chứa mật khẩu, password hash hoặc public key.
 
 ### Cài và chạy
 
@@ -21,7 +21,9 @@ Trước pilot C9500, điền các danh sách `approved_transceivers` cho từng
 python hya_gui.py
 ```
 
-Khi mở app lần đầu, inventory ví dụ được chép vào `Documents/HYA Switch Deploy/inventory.json` và các cụm mẫu bị khóa. Bản đã đóng gói đọc file này; chọn **Tải lại** sau khi sửa hoặc chọn inventory khác bằng nút **Chọn file**. Điền serial chính xác; trên switch cần có tài khoản local HYA đã cấp và SSH host key/RSA key đã được cấu hình. Chọn cụm, quét/chọn cổng console, bấm nhận diện, xem cấu hình rồi mới áp.
+Khi mở app lần đầu, inventory ví dụ được chép vào `Documents/HYA Switch Deploy/inventory.json` và các cụm mẫu bị khóa. Bản đã đóng gói đọc file này; chọn **Tải lại** sau khi sửa hoặc chọn inventory khác bằng nút **Chọn file**. Chọn cụm, quét/chọn cổng console, bấm nhận diện và xác nhận PID/serial trước khi pre-config. Nếu console đang ở initial configuration dialog, app tự trả lời `no`; nếu IOS XE yêu cầu enable secret đầu tiên, app mở hai ô nhập che ký tự và chỉ gửi khi hai lần trùng. Secret không được lưu trong inventory, log hoặc báo cáo.
+
+Với member C9300L đầu tiên, nút **Pre-config member đầu** chỉ bật khi app nhận diện đúng một `C9300L-24P`. Điền username, domain SSH đã được HYA phê duyệt và một dòng OpenSSH public key trong cửa sổ. App hiển thị lệnh đã che key/secret, yêu cầu nhập `PRECONFIGURE <cluster-id> <serial>`, hỏi mật khẩu user hai lần, cấu hình xong đọc lại từng mục rồi mới `write memory`. Cấu hình được đánh dấu theo serial để nút **Reload & kiểm tra lại** có thể chạy riêng; thao tác reload yêu cầu nhập `RELOAD <serial>`, chờ thiết bị khởi động, đăng nhập lại qua console và xác nhận user/SSH/priority. `write memory` chỉ lưu running-config thành startup-config; chỉ nút reload mới khởi động lại switch.
 
 `stage-svl` yêu cầu hai serial chassis trong `expected_serials`, chọn đúng serial đang nối console, domain ID và PID optic được duyệt. App stage SVL/DAD, cấu hình Mgmt-vrf DHCP và SSHv2/VTY local, rồi lưu trạng thái/version từng chassis; app không tự reboot. Khi cả hai chassis đã stage cùng model/domain/IOS XE, vendor rà cáp và reboot theo runbook HYA, sau đó chọn **Kiểm tra SVL sau reboot**. Luồng nghiệm thu xác nhận serial, Active/Standby, SVL Up/Ready, DAD up, DHCP OOB và SSHv2.
 
@@ -35,11 +37,10 @@ GitHub Actions chạy test và build cả macOS/Windows khi push lên `main`; fi
 
 ### Điều kiện pilot phần cứng trước khi giao vendor
 
-- Pilot parser/read-back với đúng IOS XE sẽ triển khai vì đầu ra `show` có thể khác giữa release/platform.
+- Pilot parser/read-back trên C9300L đang cắm console tại Mac này. Hiện switch ở quy trình khởi động đầu và đang chờ enable secret; chưa có cấu hình triển khai nào được gửi.
+- Sau khi hoàn tất pre-config C9300L, reload và xác minh lại qua console. Kiểm tra access stack hai member và từng cặp C9500 vẫn cần thiết bị tương ứng, cáp/optic đã duyệt và môi trường mạng HYA.
 - Chạy pilot phần cứng trên access stack hai member và một cặp mỗi model C9500; xác nhận DHCP, optics, SVL/DAD và SSH OOB.
 - Build và smoke test bản Windows trên Windows; ký/phân phối nội bộ theo quy trình HYA.
-
-Không có switch nối vào môi trường phát triển này, nên phần console, cấu hình và nghiệm thu phần cứng cần được pilot tại HYA.
 
 ## Mục tiêu
 
@@ -133,4 +134,4 @@ Pilot trước khi giao vendor gồm:
 5. Ngắt console giữa chừng để xác nhận app báo trạng thái từng bước và có thể tiếp tục an toàn.
 6. Chạy lại cụm access để xác nhận IP đã cấp được giữ nguyên.
 
-Gói bàn giao gồm app chạy offline trên Windows và macOS, inventory, guide cho vendor và báo cáo triển khai theo cụm. Chưa có switch vật lý trong môi trường phát triển này; test phần mềm không thay thế các pilot phần cứng và xác nhận SSH từ mạng HYA.
+Gói bàn giao gồm app chạy offline trên Windows và macOS, inventory HYA đã duyệt, guide cho vendor và báo cáo triển khai theo cụm. Test phần mềm không thay thế pilot phần cứng, kiểm tra SSH OOB từ máy vendor và xác nhận SSH tới IP VLAN `1000` từ mạng quản trị HYA.

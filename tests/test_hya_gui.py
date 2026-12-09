@@ -24,6 +24,7 @@ class DesktopWindowTests(unittest.TestCase):
             with (
                 patch.object(hya_gui.backend, "APP_DATA_DIR", app_dir),
                 patch.object(hya_gui.backend, "DEFAULT_INVENTORY", app_dir / "inventory.json"),
+                patch.object(hya_gui.backend, "STATE_FILE", app_dir / "deployment_state.json"),
             ):
                 window = hya_gui.MainWindow()
                 window.show()
@@ -32,12 +33,33 @@ class DesktopWindowTests(unittest.TestCase):
                 self.assertEqual("vi", window.locale)
                 self.assertEqual("Nhận diện & kiểm tra", window.preflight_button.text())
                 self.assertEqual("Kiểm tra đăng nhập SSH OOB", window.verify_ssh_button.text())
+                window.cluster_list.setCurrentRow(2)
+                self.qt_app.processEvents()
+                self.assertTrue(window.preconfig_button.isVisible())
+                self.assertFalse(window.preconfig_button.isEnabled())
+                window.last_facts = hya_gui.backend.DeviceFacts(
+                    "C9300L-24P", ["FOC1234ABCD"], "17.12.04", ["Gi1/0/24"]
+                )
+                window.last_facts_cluster = window.selected_cluster["id"]
+                window._update_action_visibility()
+                self.assertTrue(window.preconfig_button.isEnabled())
+                self.assertFalse(window.reload_member_button.isVisible())
+                (app_dir / "deployment_state.json").write_text(
+                    '{"version":1,"clusters":{"access-01":{"access_member_preconfig":'
+                    '{"model":"C9300L-24P","serial":"FOC1234ABCD"}}}}',
+                    encoding="utf-8",
+                )
+                window._update_action_visibility()
+                self.assertTrue(window.reload_member_button.isVisible())
+                self.assertTrue(window.reload_member_button.isEnabled())
 
                 window.language_combo.setCurrentIndex(window.language_combo.findData("en"))
                 self.qt_app.processEvents()
                 self.assertEqual("en", window.locale)
                 self.assertEqual("Identify & check", window.preflight_button.text())
                 self.assertEqual("Test OOB SSH login", window.verify_ssh_button.text())
+                self.assertEqual("Pre-config first member", window.preconfig_button.text())
+                self.assertEqual("Reload & recheck member", window.reload_member_button.text())
                 self.assertEqual(
                     "Both switches do not have both profile SVL ports Up/Ready.",
                     window._translate_backend_text(

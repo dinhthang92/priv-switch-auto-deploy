@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFrame,
+    QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -54,6 +55,7 @@ LANG = {
         "actions": "3 · Xem và thao tác",
         "view_config": "Xem cấu hình",
         "apply_access": "Áp cấu hình access",
+        "preconfig_member": "Pre-config member đầu",
         "stage_svl": "Stage SVL",
         "results": "Kết quả và nhật ký",
         "handover_checks": "4 · Nghiệm thu",
@@ -118,6 +120,25 @@ LANG = {
         "locked_message": "Cụm ví dụ đang bị khóa. Sửa inventory đã duyệt và bật enabled trước khi triển khai.",
         "need_preflight_apply": "Chạy nhận diện thành công trước khi áp cấu hình.",
         "busy_apply": "Đang áp dụng cấu hình access",
+        "busy_preconfig": "Đang pre-config member C9300L",
+        "preconfig_title": "Pre-config member C9300L đầu tiên",
+        "preconfig_intro": "Chỉ cấu hình member đang nối console: SSH, user local, public key, console/VTY login và priority 15. Chưa cấu hình uplink stack hoặc IP VLAN 1000.",
+        "preconfig_username": "Tên user local",
+        "preconfig_domain": "Domain cho RSA host key",
+        "preconfig_public_key": "SSH public key một dòng",
+        "preconfig_continue": "Xem lệnh & tiếp tục",
+        "preconfig_confirm_title": "Xác nhận pre-config member",
+        "preconfig_confirm_prompt": "Nhập chính xác {text} để cấu hình PID {pid}, serial {serial}:",
+        "preconfig_done": "Pre-config member đã lưu. Báo cáo: {report}",
+        "status_preconfig_done": "Pre-config đã lưu · xem báo cáo và nghiệm thu SSH/OOB",
+        "preconfig_need_identify": "Nhận diện đúng một C9300L-24P trước khi pre-config member.",
+        "preconfig_saved_warning": "Cấu hình đã lưu nhưng OOB chưa có DHCP up/up; app chưa thể thử SSH qua mạng.",
+        "reload_member": "Reload & kiểm tra lại",
+        "busy_reload_member": "Đang reload và kiểm tra member",
+        "reload_member_title": "Reload member đã pre-config",
+        "reload_member_prompt": "Nhập chính xác {text} để reload switch serial {serial}. Cấu hình đã lưu trước khi reload.",
+        "reload_member_done": "Kết quả sau reload: {report}",
+        "status_reload_member_done": "Reload xong · xem báo cáo và kiểm tra SSH OOB",
         "apply_done": "Hoàn tất bước apply. Báo cáo: {report}",
         "status_apply_done": "Đã hoàn tất cấu hình · xem báo cáo và xác nhận SSH từ mạng HYA",
         "status_apply_needs_review": "Đã gửi cấu hình · read-back chưa đạt, cần kiểm tra báo cáo",
@@ -157,6 +178,7 @@ LANG = {
         "actions": "3 · Review and act",
         "view_config": "View configuration",
         "apply_access": "Apply access config",
+        "preconfig_member": "Pre-config first member",
         "stage_svl": "Stage SVL",
         "results": "Results and activity",
         "handover_checks": "4 · Handover checks",
@@ -221,6 +243,25 @@ LANG = {
         "locked_message": "This sample cluster is locked. Update the approved inventory and set enabled before deployment.",
         "need_preflight_apply": "Run a successful identification before applying configuration.",
         "busy_apply": "Applying access configuration",
+        "busy_preconfig": "Pre-configuring the C9300L member",
+        "preconfig_title": "Pre-configure the first C9300L member",
+        "preconfig_intro": "Configures only the member connected to console: SSH, local user, public key, console/VTY login, and priority 15. Stack uplinks and VLAN 1000 IP are not configured yet.",
+        "preconfig_username": "Local username",
+        "preconfig_domain": "RSA host-key domain",
+        "preconfig_public_key": "One-line SSH public key",
+        "preconfig_continue": "Review commands & continue",
+        "preconfig_confirm_title": "Confirm member pre-config",
+        "preconfig_confirm_prompt": "Type {text} exactly to configure PID {pid}, serial {serial}:",
+        "preconfig_done": "Member pre-config saved. Report: {report}",
+        "status_preconfig_done": "Pre-config saved · review the report and verify SSH/OOB",
+        "preconfig_need_identify": "Identify exactly one C9300L-24P before pre-configuring a member.",
+        "preconfig_saved_warning": "Configuration was saved but OOB has no up/up DHCP address; the app could not test SSH over the network.",
+        "reload_member": "Reload & recheck member",
+        "busy_reload_member": "Reloading and checking the member",
+        "reload_member_title": "Reload the pre-configured member",
+        "reload_member_prompt": "Type {text} exactly to reload switch serial {serial}. Configuration was saved before reload.",
+        "reload_member_done": "Post-reload result: {report}",
+        "status_reload_member_done": "Reload complete · review the report and verify OOB SSH",
         "apply_done": "Apply step complete. Report: {report}",
         "status_apply_done": "Configuration complete · review the report and confirm SSH from the HYA network",
         "status_apply_needs_review": "Configuration sent · read-back failed; review the report",
@@ -250,6 +291,61 @@ LANG = {
 BACKEND_EN = (
     ("Tên đăng nhập console:", "Console username:"),
     ("Mật khẩu console:", "Console password:"),
+    ("Pre-config member chỉ hỗ trợ cụm access C9300L-24P.", "Member pre-config supports access clusters with C9300L-24P only."),
+    ("Pre-config member yêu cầu console chỉ nhận diện đúng một chassis serial.", "Member pre-config requires the console to identify exactly one chassis serial."),
+    ("SSH Ed25519 cần IOS XE 17.16.1 trở lên trên Catalyst 9300; dùng RSA key nếu IOS XE cũ hơn.", "SSH Ed25519 requires IOS XE 17.16.1 or later on Catalyst 9300; use an RSA key on earlier IOS XE releases."),
+    ("SSH public key phải là một dòng OpenSSH duy nhất.", "The SSH public key must be one OpenSSH line."),
+    ("SSH key chỉ hỗ trợ một dòng ssh-ed25519 hoặc ssh-rsa dạng public key.", "SSH keys must be a single ssh-ed25519 or ssh-rsa public-key line."),
+    ("Phần base64 của SSH public key không hợp lệ.", "The SSH public key base64 data is invalid."),
+    ("Cấu trúc binary SSH public key không hợp lệ hoặc không khớp loại key.", "The SSH public-key binary structure is invalid or does not match its key type."),
+    ("Domain name SSH không hợp lệ.", "The SSH domain name is invalid."),
+    ("Tên tài khoản local chỉ được gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.", "The local username may contain letters, numbers, dots, underscores, and hyphens only."),
+    ("secret <nhập trong cửa sổ bảo mật>", "secret <entered in secure prompt>"),
+    ("key-string <public key được che khỏi log>", "key-string <public key redacted from logs>"),
+    ("Vào chế độ cấu hình", "Enter configuration mode"),
+    ("Đặt switch priority 15", "Set switch priority 15"),
+    ("Đặt domain cho SSH", "Set the SSH domain"),
+    ("Nếu hỏi modulus, app nhập 2048; nếu hỏi thay key, app trả lời no.", "At the modulus prompt, the app enters 2048; if asked to replace a key, it answers no."),
+    ("Tạo tài khoản local (đã che)", "Create local account (redacted)"),
+    ("Bật SSHv2", "Enable SSHv2"),
+    ("Mở cấu hình SSH public key", "Open SSH public-key configuration"),
+    ("Gắn public key vào tài khoản", "Associate the public key with the account"),
+    ("Nhập public key", "Enter the public key"),
+    ("Gửi public key (đã che)", "Send public key (redacted)"),
+    ("Kết thúc cấu hình public key", "Finish public-key configuration"),
+    ("Tiếp tục cấu hình quản trị", "Continue management configuration"),
+    ("Mở line VTY", "Configure VTY lines"),
+    ("Bật local login cho VTY", "Enable local VTY login"),
+    ("Chỉ cho SSH trên VTY", "Allow SSH only on VTY"),
+    ("Mở line console", "Configure the console line"),
+    ("Bật local login cho console", "Enable local console login"),
+    ("Cấu hình cổng OOB", "Configure the OOB port"),
+    ("Gắn cổng vào Mgmt-vrf", "Assign the port to Mgmt-vrf"),
+    ("Nhận IP DHCP cho OOB", "Request DHCP for OOB"),
+    ("Bật cổng OOB", "Enable the OOB port"),
+    ("Tạo RSA host key 2048-bit", "Generate a 2048-bit RSA host key"),
+    ("Kết thúc cấu hình", "Exit configuration mode"),
+    ("Đọc lại: ", "Read-back: "),
+    ("Lưu cấu hình đã kiểm tra", "Save the verified configuration"),
+    ("Lưu running-config vào startup-config", "Save running-config to startup-config"),
+    ("Gửi reload sau xác nhận người dùng", "Send reload after user confirmation"),
+    ("Reload bị hủy: cần đúng cụm C9300L và xác nhận RELOAD <serial>.", "Reload cancelled: select a C9300L cluster and confirm RELOAD <serial>."),
+    ("Không reload vì serial/model hiện tại không khớp pre-config đã lưu.", "Reload cancelled because the current PID/serial does not match the saved pre-config."),
+    ("Switch không đưa ra prompt xác nhận reload; app không gửi xác nhận tự động.", "The switch did not show a reload confirmation prompt; the app did not confirm automatically."),
+    ("Console chưa trở về trạng thái khởi động có thể nhận diện sau reload.", "The console did not return to a recognizable boot state after reload."),
+    ("Switch không còn khớp lần nhận diện vừa duyệt:", "The switch no longer matches the reviewed identification:"),
+    ("Không pre-config vì nhận diện chưa đạt:", "Member pre-config blocked because identification failed:"),
+    ("Pre-config member đã được đọc lại và lưu; báo cáo không chứa mật khẩu hay public key.", "Member pre-config was read back and saved; the report contains no password or public key."),
+    ("Đã lưu cấu hình; cổng OOB chưa nhận IP DHCP up/up để thử SSH từ mạng.", "Configuration was saved; OOB has no up/up DHCP address for a network SSH test."),
+    ("Mật khẩu tài khoản local mới:", "New local account password:"),
+    ("Nhập lại mật khẩu tài khoản để xác nhận:", "Re-enter the local account password to confirm:"),
+    ("Mật khẩu tài khoản cần dài 8–128 ký tự ASCII, không có khoảng trắng hoặc ký tự lệnh.", "The account password must be 8–128 ASCII characters with no spaces or command characters."),
+    ("Đã hủy nhập mật khẩu tài khoản; chưa áp cấu hình.", "Local account password entry was cancelled; no configuration was applied."),
+    ("Hai lần nhập mật khẩu tài khoản không khớp; app chưa gửi mật khẩu.", "The local account passwords did not match; the app did not send a password."),
+    ("Enable secret mới cho switch:", "New enable secret for the switch:"),
+    ("Nhập lại enable secret để xác nhận:", "Re-enter the enable secret to confirm:"),
+    ("Enable secret trống hoặc hai lần nhập không khớp; app chưa gửi secret.", "The enable secret is empty or the entries do not match; the app did not send it."),
+    ("Switch không trở về CLI sau khi nhận enable secret; app dừng để không trả lời nhầm prompt khởi tạo.", "The switch did not return to the CLI after receiving the enable secret; the app stopped rather than answering an unexpected setup prompt."),
     ("Không xác định được prompt CLI; hãy đăng nhập thủ công rồi chạy lại.", "Could not identify the CLI prompt; sign in manually and try again."),
     ("Không vào được privileged EXEC (#); không tiếp tục cấu hình.", "Could not enter privileged EXEC (#); configuration stopped."),
     ("Đã hủy nhập thông tin console.", "Console sign-in was cancelled."),
@@ -424,6 +520,48 @@ class PlanDialog(QDialog):
         layout.addWidget(buttons)
 
 
+class AccessMemberSetupDialog(QDialog):
+    """Collect public setup values in memory only; never writes them to reports or inventory."""
+
+    def __init__(self, locale: str, parent=None):
+        super().__init__(parent)
+        self.locale = locale
+        self.setWindowTitle(LANG[locale]["preconfig_title"])
+        self.resize(650, 410)
+        layout = QVBoxLayout(self)
+        intro = QLabel(LANG[locale]["preconfig_intro"])
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        form = QFormLayout()
+        self.username = QLineEdit()
+        self.username.setPlaceholderText("e.g. hya-admin")
+        self.domain = QLineEdit("hya.local")
+        self.public_key = QPlainTextEdit()
+        self.public_key.setPlaceholderText("ssh-ed25519 AAAA... comment")
+        self.public_key.setMaximumHeight(105)
+        form.addRow(LANG[locale]["preconfig_username"], self.username)
+        form.addRow(LANG[locale]["preconfig_domain"], self.domain)
+        form.addRow(LANG[locale]["preconfig_public_key"], self.public_key)
+        layout.addLayout(form)
+
+        buttons = QDialogButtonBox()
+        continue_button = buttons.addButton(
+            LANG[locale]["preconfig_continue"], QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        continue_button.setObjectName("primaryButton")
+        cancel_button = buttons.addButton(
+            LANG[locale]["close"], QDialogButtonBox.ButtonRole.RejectRole
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        cancel_button.clicked.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def values(self) -> tuple[str, str, str]:
+        return self.username.text().strip(), self.domain.text().strip(), self.public_key.toPlainText().strip()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -587,10 +725,12 @@ class MainWindow(QMainWindow):
         self.action_heading.setText(self.t("actions"))
         self.plan_button.setText(self.t("view_config"))
         self.deploy_button.setText(self.t("apply_access"))
+        self.preconfig_button.setText(self.t("preconfig_member"))
         self.stage_button.setText(self.t("stage_svl"))
         self.check_heading.setText(self.t("handover_checks"))
         self.verify_svl_button.setText(self.t("verify_svl"))
         self.verify_ssh_button.setText(self.t("verify_ssh"))
+        self.reload_member_button.setText(self.t("reload_member"))
         self.output_title.setText(self.t("results"))
         self.report_button.setText(self.t("open_report"))
         self.output.setPlaceholderText(self.t("output_hint"))
@@ -777,6 +917,9 @@ class MainWindow(QMainWindow):
         self.deploy_button.setObjectName("primaryButton")
         self.deploy_button.clicked.connect(self.apply_selected)
         actions.addWidget(self.deploy_button)
+        self.preconfig_button = QPushButton()
+        self.preconfig_button.clicked.connect(self.preconfigure_access_member_selected)
+        actions.addWidget(self.preconfig_button)
         self.stage_button = QPushButton()
         self.stage_button.setObjectName("primaryButton")
         self.stage_button.clicked.connect(self.stage_selected)
@@ -794,6 +937,9 @@ class MainWindow(QMainWindow):
         self.verify_ssh_button = QPushButton()
         self.verify_ssh_button.clicked.connect(self.verify_ssh_selected)
         checks.addWidget(self.verify_ssh_button)
+        self.reload_member_button = QPushButton()
+        self.reload_member_button.clicked.connect(self.reload_preconfigured_member)
+        checks.addWidget(self.reload_member_button)
         right_layout.addLayout(checks)
 
         output_panel = QFrame()
@@ -908,14 +1054,33 @@ class MainWindow(QMainWindow):
         is_access = bool(self.selected_cluster and self.selected_cluster["model"] == "C9300L-24P")
         is_c9500 = bool(self.selected_cluster and self.selected_cluster["model"].startswith("C9500-"))
         self.deploy_button.setVisible(is_access)
+        self.preconfig_button.setVisible(is_access)
         self.stage_button.setVisible(is_c9500)
         self.verify_svl_button.setVisible(is_c9500)
         self.verify_ssh_button.setVisible(bool(self.selected_cluster))
-        for button in (self.preflight_button, self.plan_button, self.refresh_button, self.browse_button, self.reload_button, self.deploy_button, self.stage_button, self.verify_svl_button, self.verify_ssh_button):
+        saved_member = None
+        if is_access and self.selected_cluster:
+            try:
+                saved_member = backend.load_state().get("clusters", {}).get(
+                    self.selected_cluster["id"], {}
+                ).get("access_member_preconfig")
+            except backend.AppError:
+                saved_member = None
+        has_saved_member = bool(
+            saved_member and saved_member.get("model") == "C9300L-24P" and saved_member.get("serial")
+        )
+        self.reload_member_button.setVisible(bool(is_access and has_saved_member))
+        for button in (self.preflight_button, self.plan_button, self.refresh_button, self.browse_button, self.reload_button, self.deploy_button, self.preconfig_button, self.stage_button, self.verify_svl_button, self.verify_ssh_button, self.reload_member_button):
             button.setEnabled(not self.busy)
         cluster_enabled = bool(self.selected_cluster and self.selected_cluster.get("enabled", True) is True)
         self.deploy_button.setEnabled(not self.busy and cluster_enabled)
         self.stage_button.setEnabled(not self.busy and cluster_enabled)
+        identified_single_access = bool(
+            is_access and self.selected_cluster and self.last_facts_cluster == self.selected_cluster.get("id")
+            and self.last_facts and self.last_facts.pid == "C9300L-24P" and len(self.last_facts.serials) == 1
+        )
+        self.preconfig_button.setEnabled(not self.busy and identified_single_access)
+        self.reload_member_button.setEnabled(not self.busy and has_saved_member)
         if self.selected_cluster and not cluster_enabled:
             tooltip = self.t("locked_message")
             self.deploy_button.setToolTip(tooltip)
@@ -1113,6 +1278,128 @@ class MainWindow(QMainWindow):
             )
 
         self._start_task(self.t("busy_apply"), task, done)
+
+    def preconfigure_access_member_selected(self) -> None:
+        cluster = self.selected_cluster
+        facts = self.last_facts
+        if not cluster or not facts or self.last_facts_cluster != cluster.get("id"):
+            self._error(self.t("preconfig_need_identify"))
+            return
+        errors = backend.validate_access_member_preconfig(cluster, facts)
+        if errors:
+            self._error("\n".join(errors))
+            return
+
+        setup = AccessMemberSetupDialog(self.locale, self)
+        if setup.exec() != QDialog.DialogCode.Accepted:
+            return
+        username, domain, public_key = setup.values()
+        try:
+            commands = backend.access_member_preconfig_plan(
+                cluster, username, domain, public_key, facts.ios_xe,
+            )
+        except backend.AppError as exc:
+            self._error(str(exc))
+            return
+        preview = PlanDialog(
+            self.t("preconfig_title"),
+            [self._translate_backend_text(command) for command in commands],
+            self.t("continue_confirm"),
+            locale=self.locale, parent=self,
+        )
+        if preview.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        serial = facts.serials[0]
+        expected_text = f"PRECONFIGURE {cluster['id']} {serial}"
+        confirmation, accepted = QInputDialog.getText(
+            self, self.t("preconfig_confirm_title"),
+            self.t("preconfig_confirm_prompt", text=expected_text, pid=facts.pid, serial=serial),
+        )
+        if not accepted or confirmation.strip() != expected_text:
+            self._set_status(self.t("cancelled"))
+            return
+        try:
+            port = self._port()
+        except backend.AppError as exc:
+            self._error(str(exc))
+            return
+
+        def task(ask, progress, selected=cluster, identified=facts, user=username,
+                 key=public_key, ssh_domain=domain, confirm=expected_text, serial_port=port):
+            return backend.preconfigure_access_member(
+                selected, identified, serial_port, user, ssh_domain, key,
+                confirmation=confirm, input_provider=ask, progress_callback=progress,
+            )
+
+        def done(report):
+            self.last_report = report
+            self.report_button.setEnabled(True)
+            self._log(self.t("preconfig_done", report=report))
+            try:
+                data = json.loads(report.read_text(encoding="utf-8"))
+                outcome = data.get("outcome")
+                for error in data.get("errors", []):
+                    self._log(f"  • {self._translate_backend_text(error)}")
+            except (OSError, json.JSONDecodeError, AttributeError):
+                outcome = None
+            self._set_status(
+                self.t("preconfig_saved_warning")
+                if outcome == "preconfig_saved_oob_pending" else self.t("status_preconfig_done")
+            )
+            self._update_action_visibility()
+
+        # Forget the dialog's public-key text as soon as the worker has copied the in-memory value.
+        self._start_task(self.t("busy_preconfig"), task, done)
+        setup.public_key.clear()
+        public_key = ""
+
+    def reload_preconfigured_member(self) -> None:
+        cluster = self.selected_cluster
+        if not cluster or cluster.get("model") != "C9300L-24P":
+            return
+        try:
+            saved = backend.load_state().get("clusters", {}).get(cluster["id"], {}).get(
+                "access_member_preconfig"
+            )
+            port = self._port()
+        except backend.AppError as exc:
+            self._error(str(exc))
+            return
+        if not saved or not saved.get("serial"):
+            self._error(self.t("preconfig_need_identify"))
+            return
+        serial = saved["serial"]
+        expected_text = f"RELOAD {serial}"
+        confirmation, accepted = QInputDialog.getText(
+            self, self.t("reload_member_title"),
+            self.t("reload_member_prompt", text=expected_text, serial=serial),
+        )
+        if not accepted or confirmation.strip() != expected_text:
+            self._set_status(self.t("cancelled"))
+            return
+
+        def task(ask, progress, selected=cluster, port_name=port, device_serial=serial, confirm=expected_text):
+            return backend.reload_and_verify_access_member(
+                selected, port_name, device_serial, confirmation=confirm,
+                input_provider=ask, progress_callback=progress,
+            )
+
+        def done(result):
+            facts, errors, report = result
+            self.last_facts = facts
+            self.last_facts_cluster = cluster["id"] if facts else None
+            self.last_report = report
+            self.report_button.setEnabled(True)
+            self._log(self.t("reload_member_done", report=report))
+            for error in errors:
+                self._log(f"  • {self._translate_backend_text(error)}")
+            self._set_status(
+                self.t("status_reload_member_done") if not errors else self.t("status_verify_failed")
+            )
+            self._update_action_visibility()
+
+        self._start_task(self.t("busy_reload_member"), task, done)
 
     def stage_selected(self) -> None:
         cluster = self.selected_cluster

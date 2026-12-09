@@ -1,0 +1,111 @@
+# HYA Switch Deploy — Vendor Guide / Hướng dẫn vendor
+
+## Tiếng Việt
+
+### 1. Chuẩn bị
+
+1. Mở `HYA-Switch-Deploy.app` trên macOS hoặc `HYA-Switch-Deploy.exe` trên Windows. App dùng giao diện Tiếng Việt lần đầu; đổi sang **English** ở góc trên phải nếu cần.
+2. Mở inventory HYA đã duyệt. File inventory mẫu được khóa và không thể triển khai.
+3. Cắm cáp USB-console, mở app, bấm **Quét cổng**. Nếu có nhiều cổng, chọn đúng cổng console; app tự chọn nếu chỉ có một.
+4. Chọn đúng cụm theo inventory rồi bấm **Nhận diện & kiểm tra**. Chỉ tiếp tục khi PID, serial, IOS XE và cổng hiển thị đúng thiết bị đang cắm console.
+
+Không nhập mật khẩu vào inventory. Không gửi SSH private key cho app hoặc qua chat; app chỉ cần public key dạng `.pub`.
+
+### 2. Pre-config C9300L member đầu tiên
+
+Dùng luồng này khi `C9300L-24P` đang chạy độc lập, trước khi ghép member thứ hai vào stack.
+
+1. Chọn cụm access và chạy **Nhận diện & kiểm tra**. Nút **Pre-config member đầu** chỉ bật khi nhận diện chính xác một chassis `C9300L-24P`.
+2. Bấm **Pre-config member đầu**. Nhập username local, domain SSH do HYA duyệt và một dòng public key `ssh-ed25519 ...` hoặc `ssh-rsa ...`. IOS XE cũ hơn 17.16.1 cần dùng RSA.
+3. Rà soát plan: secret và public key được che trong màn hình lệnh. Nhập `PRECONFIGURE <cluster-id> <serial>` đúng như app hiển thị.
+4. Nếu switch hiện hỏi enable secret trong lần khởi động đầu, nhập secret mới hai lần vào hai ô che ký tự. Tiếp theo nhập mật khẩu user local mới hai lần. Hai giá trị không được lưu vào máy, inventory, nhật ký hoặc báo cáo.
+5. App tạo RSA host key 2048-bit nếu switch chưa có key; khi IOS XE hỏi modulus, app nhập `2048`, và nếu switch hỏi thay key đã có thì app trả lời `no`. App tiếp tục cấu hình member, đọc lại SSHv2, RSA host key, user, public key, VTY/console login, OOB DHCP và switch priority 15. Chỉ khi read-back đạt app mới lưu `running-config` vào `startup-config`.
+6. Sau khi đã xem kết quả lưu, bấm **Reload & kiểm tra lại**, nhập `RELOAD <serial>` và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
+7. Xem báo cáo post-reload. Nếu OOB đã nhận DHCP và host key của switch đã được HYA xác minh trong `known_hosts` trên máy vendor, bấm **Kiểm tra đăng nhập SSH OOB** để thử đăng nhập thật.
+
+Luồng member đầu chưa cấu hình uplink stack hoặc IP `Vlan1000`. Ghép member thứ hai và hoàn thành cấu hình access stack theo inventory trước khi bàn giao cụm.
+
+### 3. Cấu hình access stack hai member
+
+1. Kiểm tra inventory có đúng hai serial member, IP `Vlan1000` đúng thứ tự `.105`, `.106`, `.107`, và danh sách VLAN trunk đã duyệt.
+2. Nối console vào stack đã hình thành; nhận diện phải thấy đúng hai serial `C9300L-24P` và các interface `Gi1/0/24`, `Gi2/0/24`.
+3. Bấm **Xem cấu hình**, rà soát IP/gateway/VLAN/uplink; sau đó bấm **Áp cấu hình access** và nhập `APPLY <cluster-id>`.
+4. App cấu hình OOB DHCP, SSHv2/VTY local, `Vlan1000`, gateway, `Port-channel1`, trunk, LACP active và load-balance `src-dst-ip`; app đọc lại member, bundle, VLAN/gateway rồi lưu.
+5. Xác nhận từ mạng quản trị HYA rằng SSH tới IP `Vlan1000` truy cập được. IP `GigabitEthernet0/0` là OOB riêng.
+
+### 4. C9500 StackWise Virtual
+
+1. Kiểm tra inventory có đúng hai serial cùng model, domain ID do HYA duyệt và danh sách optic PID đã duyệt.
+2. Nối console vào từng chassis. App kiểm tra IOS XE, interface, tốc độ và transceiver trước khi tạo plan.
+3. Bấm **Stage SVL**, chọn serial đang nối console, rà soát plan rồi xác nhận theo chuỗi hiển thị. Stage cả hai chassis riêng biệt.
+4. Vendor kiểm tra cáp SVL/DAD theo runbook HYA rồi reboot cặp. Chọn **Kiểm tra SVL sau reboot** để app kiểm tra Active/Standby, Ready, SVL, DAD và OOB.
+
+### 5. Báo cáo và xử lý lỗi
+
+- Báo cáo nằm trong `Documents/HYA Switch Deploy/reports/` trên macOS hoặc thư mục dữ liệu app trên Windows. Nút **Mở báo cáo** mở thư mục báo cáo.
+- Nếu PID/serial/interface sai, dừng và chọn lại inventory/cổng; không xác nhận plan cho thiết bị không đúng.
+- Nếu app báo thiếu cổng, optic, OOB DHCP hoặc SSH, xử lý điều kiện đó rồi chạy lại nhận diện. Báo cáo có outcome và các bước đã hoàn tất để hỗ trợ resume.
+- `write memory` lưu cấu hình; không khởi động lại switch. Chỉ dùng hành động reload khi đã rà soát và xác nhận `RELOAD <serial>`.
+- SSH OOB chỉ chấp nhận host key đã được xác minh và có trong `known_hosts` của máy chạy app. Nếu host key đổi, dừng và xác minh qua HYA trước khi cập nhật trust.
+
+### 6. Build app offline
+
+- macOS: chạy `./build_macos.sh` trên Mac; app được tạo tại `dist/HYA-Switch-Deploy.app`.
+- Windows: chạy `build_windows.ps1` trên Windows; file `.exe` được tạo trong `dist/`.
+- Sau khi đóng gói, app không cần Internet. Cần adapter/driver USB-console phù hợp trên máy vendor.
+
+---
+
+## English
+
+### 1. Prepare
+
+1. Open `HYA-Switch-Deploy.app` on macOS or `HYA-Switch-Deploy.exe` on Windows. The first-run interface is Vietnamese; select **English** in the top-right corner if needed.
+2. Load the HYA-approved inventory. The sample inventory is locked and cannot be deployed.
+3. Connect the USB console cable and click **Scan ports**. Select the correct console adapter if several ports appear; the app selects it automatically when there is only one.
+4. Select the inventory cluster and click **Identify & check**. Continue only when PID, serial, IOS XE, and interfaces match the device connected to the console.
+
+Do not put passwords in inventory. Never provide an SSH private key to the app or through chat; the app only needs the `.pub` public key.
+
+### 2. Pre-configure the first C9300L member
+
+Use this workflow while the `C9300L-24P` is standalone, before adding the second stack member.
+
+1. Select the access cluster and run **Identify & check**. **Pre-config first member** is enabled only after the app identifies exactly one `C9300L-24P` chassis.
+2. Click **Pre-config first member**. Enter the local username, the HYA-approved SSH domain, and one `ssh-ed25519 ...` or `ssh-rsa ...` public-key line. IOS XE releases earlier than 17.16.1 require RSA.
+3. Review the plan. The secret and public key are redacted in the command preview. Type the exact `PRECONFIGURE <cluster-id> <serial>` text shown by the app.
+4. If first boot asks for an enable secret, enter it twice in the masked fields. Then enter the new local-user password twice. These values are not saved to the computer, inventory, activity log, or report.
+5. If the switch has no RSA host key, the app creates a 2048-bit key. It enters `2048` at the IOS XE modulus prompt and answers `no` if asked to replace an existing key. The app then configures the member and reads back SSHv2, RSA host key, user, public key, VTY/console login, OOB DHCP, and switch priority 15. It saves the running configuration to startup configuration only after the read-back checks pass.
+6. After reviewing the saved result, click **Reload & recheck member**, type `RELOAD <serial>`, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
+7. Review the post-reload report. If OOB received DHCP and HYA verified the switch host key in the vendor computer’s `known_hosts`, click **Test OOB SSH login** to test a real login.
+
+The first-member workflow does not configure stack uplinks or the `Vlan1000` IP. Add the second member and complete the access-stack configuration from inventory before handover.
+
+### 3. Configure a two-member access stack
+
+1. Confirm inventory has exactly two member serials, the correct `Vlan1000` address in `.105`, `.106`, `.107` order, and approved trunk VLANs.
+2. Connect the console to the formed stack. Identification must show both `C9300L-24P` serials and `Gi1/0/24`, `Gi2/0/24`.
+3. Click **View configuration**, review IP/gateway/VLAN/uplinks, then click **Apply access config** and type `APPLY <cluster-id>`.
+4. The app configures OOB DHCP, SSHv2/VTY local login, `Vlan1000`, gateway, `Port-channel1`, trunk, LACP active, and `src-dst-ip` load balancing. It reads back member, bundle, VLAN, and gateway status before saving.
+5. Confirm from the HYA management network that SSH to the `Vlan1000` address works. `GigabitEthernet0/0` is the separate OOB path.
+
+### 4. C9500 StackWise Virtual
+
+1. Confirm inventory has both chassis serials, the same model, an HYA-approved domain ID, and approved optic PIDs.
+2. Connect the console to each chassis. The app checks IOS XE, interfaces, transceiver rates, and transceiver PIDs before making a plan.
+3. Click **Stage SVL**, select the chassis serial connected to console, review the plan, and type the confirmation shown. Stage the two chassis separately.
+4. The vendor checks SVL/DAD cabling against the HYA runbook, then reboots the pair. Click **Verify SVL after reboot** to check Active/Standby, Ready, SVL, DAD, and OOB.
+
+### 5. Reports and troubleshooting
+
+- Reports are stored under `Documents/HYA Switch Deploy/reports/` on macOS or in the app data folder on Windows. **Open report** opens the report directory.
+- If PID, serial, or interface does not match, stop and select the correct inventory cluster/console port. Never confirm a plan for the wrong device.
+- If the app reports missing interfaces, optics, OOB DHCP, or SSH, resolve that condition and identify again. Reports record the outcome and completed steps to support safe resume.
+- `write memory` saves configuration; it does not reboot the switch. Use the reload action only after reviewing the device and confirming `RELOAD <serial>`.
+- OOB SSH accepts only a host key that has been verified and is present in the app computer’s `known_hosts`. If the host key changes, stop and verify it with HYA before updating trust.
+
+### 6. Build the offline app
+
+- macOS: run `./build_macos.sh` on a Mac; the app is created at `dist/HYA-Switch-Deploy.app`.
+- Windows: run `build_windows.ps1` on Windows; the `.exe` is created under `dist/`.
+- The packaged app does not need Internet access. Vendor computers need a compatible USB-console adapter and driver.

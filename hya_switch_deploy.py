@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import base64
 import getpass
 import json
 import re
@@ -415,6 +416,141 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
     ]
 
 
+def validate_access_member_preconfig(cluster: dict[str, Any], facts: DeviceFacts) -> list[str]:
+    """Validate a single, identified C9300L before a second stack member is added."""
+    errors: list[str] = []
+    if cluster.get("model") != "C9300L-24P" or cluster.get("role") != "access":
+        return ["Pre-config member chỉ hỗ trợ cụm access C9300L-24P."]
+    if facts.pid != "C9300L-24P":
+        errors.append(f"PID thực tế {facts.pid or 'không đọc được'} khác model C9300L-24P.")
+    if len(facts.serials) != 1:
+        errors.append("Pre-config member yêu cầu console chỉ nhận diện đúng một chassis serial.")
+    elif cluster.get("expected_serials"):
+        allowed = {str(serial).upper() for serial in cluster["expected_serials"]}
+        if facts.serials[0].upper() not in allowed:
+            errors.append("Serial chassis qua console không nằm trong expected_serials của inventory.")
+    if not facts.ios_xe:
+        errors.append("Không đọc được phiên bản IOS XE.")
+    interfaces = {normalize_iface(name) for name in facts.interfaces}
+    if "gi1/0/24" not in interfaces:
+        errors.append("Thiếu interface Gi1/0/24 của member access đang nối console.")
+    return errors
+
+
+def validate_ssh_public_key(public_key: str, ios_xe: str | None = None) -> str:
+    """Accept one OpenSSH public-key line only; never accept private-key material."""
+    value = public_key.strip()
+    if "\n" in value or "\r" in value or len(value) > 8192:
+        raise AppError("SSH public key phải là một dòng OpenSSH duy nhất.")
+    parts = value.split()
+    if len(parts) < 2 or parts[0] not in {"ssh-ed25519", "ssh-rsa"}:
+        raise AppError("SSH key chỉ hỗ trợ một dòng ssh-ed25519 hoặc ssh-rsa dạng public key.")
+    try:
+        value.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise AppError("SSH public key cần là text ASCII một dòng.") from exc
+    if parts[0] == "ssh-ed25519":
+        version = re.match(r"^(\d+)\.(\d+)\.(\d+)", ios_xe or "")
+        if not version or tuple(int(part) for part in version.groups()) < (17, 16, 1):
+            raise AppError("SSH Ed25519 cần IOS XE 17.16.1 trở lên trên Catalyst 9300; dùng RSA key nếu IOS XE cũ hơn.")
+    try:
+        decoded = base64.b64decode(parts[1], validate=True)
+    except Exception as exc:
+        raise AppError("Phần base64 của SSH public key không hợp lệ.") from exc
+    def read_ssh_string(data: bytes, offset: int) -> tuple[bytes, int]:
+        if offset + 4 > len(data):
+            raise ValueError("SSH string thiếu length")
+        size = int.from_bytes(data[offset:offset + 4], "big")
+        start, end = offset + 4, offset + 4 + size
+        if size == 0 or end > len(data):
+            raise ValueError("SSH string thiếu data")
+        return data[start:end], end
+    try:
+        key_type, offset = read_ssh_string(decoded, 0)
+        if key_type.decode("ascii") != parts[0]:
+            raise ValueError("key type không khớp")
+        if parts[0] == "ssh-ed25519":
+            key_bytes, offset = read_ssh_string(decoded, offset)
+            if len(key_bytes) != 32:
+                raise ValueError("ed25519 key cần đúng 32 byte")
+        else:
+            _exponent, offset = read_ssh_string(decoded, offset)
+            modulus, offset = read_ssh_string(decoded, offset)
+            if len(modulus) < 128:
+                raise ValueError("RSA key dưới 1024 bit")
+        if offset != len(decoded):
+            raise ValueError("có dữ liệu thừa")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise AppError("Cấu trúc binary SSH public key không hợp lệ hoặc không khớp loại key.") from exc
+    return value
+
+
+def access_member_preconfig_plan(
+    cluster: dict[str, Any], username: str, domain_name: str, public_key: str,
+    ios_xe: str | None = None,
+) -> list[str]:
+    """Return a display-safe preview; credential and public-key material stay redacted."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", username):
+        raise AppError("Tên tài khoản local chỉ được gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.")
+    domain = domain_name.strip().lower()
+    if len(domain) > 253 or not re.fullmatch(
+        r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*",
+        domain,
+    ):
+        raise AppError("Domain name SSH không hợp lệ.")
+    validate_ssh_public_key(public_key, ios_xe)
+    if cluster.get("model") != "C9300L-24P":
+        raise AppError("Pre-config member chỉ hỗ trợ C9300L-24P.")
+    return [
+        "configure terminal",
+        "switch 1 priority 15",
+        f"ip domain name {domain}",
+        "crypto key generate rsa",
+        "Nếu hỏi modulus, app nhập 2048; nếu hỏi thay key, app trả lời no.",
+        f"username {username} privilege 15 secret <nhập trong cửa sổ bảo mật>",
+        "ip ssh version 2",
+        "ip ssh pubkey-chain",
+        f"username {username}",
+        "key-string <public key được che khỏi log>",
+        "end",
+        "configure terminal",
+        "line vty 0 15",
+        "login local",
+        "transport input ssh",
+        "exit",
+        "line console 0",
+        "login local",
+        "exit",
+        "interface GigabitEthernet0/0",
+        "vrf forwarding Mgmt-vrf",
+        "ip address dhcp",
+        "no shutdown",
+        "exit",
+        "end",
+        "write memory (after read-back checks)",
+    ]
+
+
+def vty_local_ssh_configured(output: str) -> bool:
+    """Require local SSH login on every VTY from 0 through 15, including split IOS blocks."""
+    headers = list(re.finditer(r"(?im)^\s*line\s+vty\s+(\d+)\s+(\d+)\s*$", output))
+    if not headers:
+        return False
+    covered: set[int] = set()
+    for index, match in enumerate(headers):
+        start, end = int(match.group(1)), int(match.group(2))
+        if start > end or start < 0 or end > 15:
+            continue
+        block_end = headers[index + 1].start() if index + 1 < len(headers) else len(output)
+        block = output[match.end():block_end]
+        if not re.search(r"(?im)^\s*login local\s*$", block):
+            return False
+        if not re.search(r"(?im)^\s*transport input ssh\s*$", block):
+            return False
+        covered.update(range(start, end + 1))
+    return set(range(16)).issubset(covered)
+
+
 def parse_trunk_allowed_vlans(output: str, port_channel: str = "Po1") -> set[int] | None:
     """Read the allowed-VLAN row from `show interfaces trunk`; return None if absent/invalid."""
     match = re.search(r"(?im)^\s*Port Vlans allowed on trunk\s*$", output)
@@ -525,6 +661,21 @@ class SerialConsole:
             text = chunks.decode("utf-8", errors="replace").replace("\x00", "")
             if re.search(r"(?i)press\s+return\s+to\s+get\s+started", text):
                 return text, "wake"
+            if re.search(
+                r"(?i)would you like to enter the initial configuration dialog\?\s*\[yes/no\]:\s*$",
+                text,
+            ):
+                return text, "initial_config"
+            if re.search(r"(?i)enter enable secret\s*:\s*$", text):
+                return text, "setup_enable_secret"
+            if re.search(r"(?i)confirm enable secret\s*:\s*$", text):
+                return text, "setup_enable_secret_confirm"
+            if re.search(r"(?i)how many bits in the modulus\s*\[[^\]]+\]\s*:\s*$", text):
+                return text, "rsa_modulus"
+            if re.search(r"(?i)do you really want to replace them\?\s*\[yes/no\]\s*:\s*$", text):
+                return text, "rsa_replace_confirm"
+            if re.search(r"(?i)(?:proceed with reload|system configuration has been modified).*\[confirm\]\s*$", text):
+                return text, "reload_confirm"
             if re.search(r"(?i)(?:username|login|password)\s*:\s*$", text):
                 return text, "auth"
             if PROMPT_RE.search(text):
@@ -541,6 +692,28 @@ class SerialConsole:
             if state == "wake":
                 self.serial.write(b"\r\n")
                 continue
+            if state == "initial_config":
+                # Keep this read-only: decline the setup wizard and let IOS XE reach its CLI.
+                self.serial.write(b"no\r\n")
+                continue
+            if state == "setup_enable_secret":
+                secret = self._ask("Enable secret mới cho switch:", password=True)
+                confirmation = self._ask("Nhập lại enable secret để xác nhận:", password=True)
+                if not secret or secret != confirmation:
+                    raise AppError("Enable secret trống hoặc hai lần nhập không khớp; app chưa gửi secret.")
+                self.serial.write(secret.encode() + b"\r\n")
+                response, state = self._read_until_state(timeout=12)
+                if state == "setup_enable_secret_confirm":
+                    self.serial.write(confirmation.encode() + b"\r\n")
+                    response, state = self._read_until_state(timeout=12)
+                secret = confirmation = ""
+                if state == "prompt":
+                    if re.search(r"(?m)>\s*$", response):
+                        self._enable()
+                    return
+                raise AppError(
+                    "Switch không trở về CLI sau khi nhận enable secret; app dừng để không trả lời nhầm prompt khởi tạo."
+                )
             if state == "prompt":
                 if re.search(r"(?m)[>#]\s*$", response) and not re.search(r"(?m)#\s*$", response):
                     self._enable()
@@ -570,14 +743,27 @@ class SerialConsole:
         if state != "prompt" or not re.search(r"(?m)#\s*$", response):
             raise AppError("Không vào được privileged EXEC (#); không tiếp tục cấu hình.")
 
-    def command(self, command: str, timeout: float = 20) -> str:
+    def command(
+        self, command: str, timeout: float = 20, *, sensitive: bool = False,
+        progress_label: str | None = None,
+        prompt_responses: dict[str, str] | None = None,
+    ) -> str:
         if self.progress_callback:
-            self.progress_callback(f"Đang chạy: {command}")
+            self.progress_callback(f"Đang chạy: {progress_label or command}")
         self.serial.write(command.encode("ascii", errors="strict") + b"\r\n")
         response, state = self._read_until_state(timeout=timeout)
+        remaining_responses = dict(prompt_responses or {})
+        while state in remaining_responses:
+            answer = remaining_responses.pop(state)
+            self.serial.write(answer.encode("ascii", errors="strict") + b"\r\n")
+            response, state = self._read_until_state(timeout=timeout)
         if state != "prompt":
+            if sensitive:
+                raise AppError("Không nhận được prompt sau lệnh chứa thông tin bảo mật.")
             raise AppError(f"Không nhận được prompt sau lệnh {command!r}.")
         if CLI_ERROR_RE.search(response):
+            if sensitive:
+                raise AppError("Switch báo lỗi khi nhận lệnh chứa thông tin bảo mật; giá trị không được ghi lại.")
             raise AppError(f"Switch báo lỗi CLI khi chạy lệnh: {command}")
         return response
 
@@ -1038,6 +1224,240 @@ def run_preflight(
         errors = validate_device(cluster, facts)
         outcome = "preflight_passed" if not errors else "preflight_failed"
         report = save_report(cluster, port, facts, errors, outcome)
+        return facts, errors, report
+    finally:
+        console.close()
+
+
+def preconfigure_access_member(
+    cluster: dict[str, Any], facts: DeviceFacts, port: str, username: str,
+    domain_name: str, public_key: str, confirmation: str | None = None,
+    input_provider: Callable[[str, bool], str | None] | None = None,
+    progress_callback: Callable[[str], None] | None = None,
+) -> Path:
+    """Prepare the first C9300L stack member, without applying two-member uplinks/SVI."""
+    errors = validate_access_member_preconfig(cluster, facts)
+    if errors:
+        raise AppError("Không pre-config vì nhận diện chưa đạt:\n- " + "\n- ".join(errors))
+    preview = access_member_preconfig_plan(cluster, username, domain_name, public_key, facts.ios_xe)
+    expected_confirmation = f"PRECONFIGURE {cluster['id']} {facts.serials[0]}"
+    if confirmation != expected_confirmation:
+        raise AppError("Xác nhận pre-config không khớp; switch chưa nhận cấu hình.")
+
+    def ask_secret(label: str) -> str:
+        if input_provider:
+            result = input_provider(label, True)
+        else:
+            result = getpass.getpass(label)
+        if result is None:
+            raise AppError("Đã hủy nhập mật khẩu tài khoản; chưa áp cấu hình.")
+        if not re.fullmatch(r"[A-Za-z0-9!#$%&()*+,./:;=@\[\]^_{}~-]{8,128}", result):
+            raise AppError("Mật khẩu tài khoản cần dài 8–128 ký tự ASCII, không có khoảng trắng hoặc ký tự lệnh.")
+        return result
+
+    account_secret = ask_secret("Mật khẩu tài khoản local mới:")
+    account_secret_confirm = ask_secret("Nhập lại mật khẩu tài khoản để xác nhận:")
+    if account_secret != account_secret_confirm:
+        account_secret = account_secret_confirm = ""
+        raise AppError("Hai lần nhập mật khẩu tài khoản không khớp; app chưa gửi mật khẩu.")
+
+    safe_steps: list[str] = []
+    configuration: list[tuple[str, str, bool]] = []
+    current: DeviceFacts | None = None
+    console = SerialConsole(port, input_provider=input_provider, progress_callback=progress_callback)
+    try:
+        console.connect_and_enable()
+        console.command("terminal length 0")
+        current = collect_facts(console, cluster)
+        errors = validate_access_member_preconfig(cluster, current)
+        if errors or current.serials != facts.serials or current.pid != facts.pid:
+            raise AppError(
+                "Switch không còn khớp lần nhận diện vừa duyệt:\n- " +
+                "\n- ".join(errors or ["PID/serial đã thay đổi."])
+            )
+
+        host_keys_before = console.command("show crypto key mypubkey rsa")
+        has_rsa_host_key = bool(re.search(
+            r"(?i)(?:Key name\s*:|Key label\s*:|Key pair was generated|Key Data\s*:)",
+            host_keys_before,
+        ))
+
+        configuration: list[tuple[str, str, bool]] = [
+            ("configure terminal", "Vào chế độ cấu hình", False),
+            ("switch 1 priority 15", "Đặt switch priority 15", False),
+            (f"ip domain name {domain_name.strip().lower()}", "Đặt domain cho SSH", False),
+        ]
+        if not has_rsa_host_key:
+            configuration.append(("crypto key generate rsa", "Tạo RSA host key 2048-bit", False))
+        configuration.extend([
+            (f"username {username} privilege 15 secret 0 {account_secret}", "Tạo tài khoản local (đã che)", True),
+            ("ip ssh version 2", "Bật SSHv2", False),
+            ("ip ssh pubkey-chain", "Mở cấu hình SSH public key", False),
+            (f"username {username}", "Gắn public key vào tài khoản", False),
+            ("key-string", "Nhập public key", False),
+            (public_key.strip(), "Gửi public key (đã che)", True),
+            ("end", "Kết thúc cấu hình public key", False),
+            ("configure terminal", "Tiếp tục cấu hình quản trị", False),
+            ("line vty 0 15", "Mở line VTY", False),
+            ("login local", "Bật local login cho VTY", False),
+            ("transport input ssh", "Chỉ cho SSH trên VTY", False),
+            ("exit", "Thoát cấu hình VTY", False),
+            ("line console 0", "Mở line console", False),
+            ("login local", "Bật local login cho console", False),
+            ("exit", "Thoát cấu hình console", False),
+            ("interface GigabitEthernet0/0", "Cấu hình cổng OOB", False),
+            ("vrf forwarding Mgmt-vrf", "Gắn cổng vào Mgmt-vrf", False),
+            ("ip address dhcp", "Nhận IP DHCP cho OOB", False),
+            ("no shutdown", "Bật cổng OOB", False),
+            ("exit", "Thoát cấu hình OOB", False),
+            ("end", "Kết thúc cấu hình", False),
+        ])
+
+        for command, label, sensitive in configuration:
+            console.command(
+                command, sensitive=sensitive, progress_label=label,
+                timeout=120 if command == "crypto key generate rsa" else 20,
+                prompt_responses=(
+                    {"rsa_modulus": "2048", "rsa_replace_confirm": "no"}
+                    if command == "crypto key generate rsa" else None
+                ),
+            )
+            safe_steps.append(label)
+
+        checks = [
+            ("show ip ssh", lambda out: bool(re.search(r"(?i)SSH Enabled\s*-\s*version 2(?:\.0)?", out)), "SSHv2"),
+            (f"show running-config | include ^switch 1 priority", lambda out: bool(re.search(r"(?m)^switch 1 priority 15\s*$", out)), "switch priority 15"),
+            (f"show running-config | include ^username {re.escape(username)} ", lambda out: bool(re.search(rf"(?m)^username {re.escape(username)} privilege 15 (?:secret|password)\b", out)), "local user privilege 15"),
+            ("show running-config | section line vty", vty_local_ssh_configured, "VTY local/SSH"),
+            ("show running-config | section line con 0", lambda out: bool(re.search(r"(?im)^line con(?:sole)? 0\s*$", out) and re.search(r"(?im)^\s*login local\s*$", out)), "console local login"),
+            ("show running-config | section ip ssh pubkey-chain", lambda out: public_key.split()[1] in out and username in out, "SSH public key"),
+            ("show running-config | section interface GigabitEthernet0/0", lambda out: bool(re.search(r"(?im)^\s*ip address dhcp\s*$", out) and re.search(r"(?im)^\s*no shutdown\s*$", out)), "OOB DHCP configuration"),
+            ("show crypto key mypubkey rsa", lambda out: bool(re.search(r"(?i)(?:Key name\s*:|Key label\s*:|Key pair was generated|Key Data\s*:)", out)), "RSA host key"),
+        ]
+        failed_checks: list[str] = []
+        for command, validate, label in checks:
+            output = console.command(command)
+            safe_steps.append(f"Đọc lại: {label}")
+            if not validate(output):
+                failed_checks.append(label)
+        if failed_checks:
+            report = save_report(
+                cluster, port, current, ["Read-back chưa xác nhận: " + ", ".join(failed_checks)],
+                "preconfig_needs_review", safe_steps,
+            )
+            return report
+
+        console.command("write memory", timeout=60, progress_label="Lưu cấu hình đã kiểm tra")
+        safe_steps.append("Lưu running-config vào startup-config")
+        state = load_state()
+        cluster_state = state["clusters"].setdefault(cluster["id"], {})
+        cluster_state["access_member_preconfig"] = {
+            "serial": current.serials[0],
+            "model": current.pid,
+            "ios_xe": current.ios_xe,
+            "saved_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        save_state(state)
+        outcome = "preconfig_completed"
+        report_errors: list[str] = []
+        # The OOB link may not be connected yet. Report this clearly without exposing secrets.
+        refreshed = collect_facts(console, cluster)
+        if not refreshed.oob_ip or refreshed.oob_up_up is not True:
+            outcome = "preconfig_saved_oob_pending"
+            report_errors.append("Đã lưu cấu hình; cổng OOB chưa nhận IP DHCP up/up để thử SSH từ mạng.")
+        report = save_report(cluster, port, refreshed, report_errors, outcome, safe_steps)
+        if progress_callback:
+            progress_callback("Pre-config member đã được đọc lại và lưu; báo cáo không chứa mật khẩu hay public key.")
+        return report
+    except AppError as exc:
+        report = save_report(cluster, port, current or facts, [str(exc)], "preconfig_failed", safe_steps)
+        raise AppError(f"{exc}\nBáo cáo: {report}") from exc
+    finally:
+        account_secret = account_secret_confirm = ""
+        configuration.clear()
+        public_key = ""
+        console.close()
+
+
+def reload_and_verify_access_member(
+    cluster: dict[str, Any], port: str, serial: str,
+    confirmation: str | None = None,
+    input_provider: Callable[[str, bool], str | None] | None = None,
+    progress_callback: Callable[[str], None] | None = None,
+) -> tuple[DeviceFacts | None, list[str], Path]:
+    """Reload a saved single access member and verify local access over its console."""
+    expected_confirmation = f"RELOAD {serial}"
+    if cluster.get("model") != "C9300L-24P" or confirmation != expected_confirmation:
+        raise AppError("Reload bị hủy: cần đúng cụm C9300L và xác nhận RELOAD <serial>.")
+    console = SerialConsole(port, input_provider=input_provider, progress_callback=progress_callback)
+    facts: DeviceFacts | None = None
+    steps: list[str] = []
+    errors: list[str] = []
+    try:
+        console.connect_and_enable()
+        console.command("terminal length 0")
+        before = collect_facts(console, cluster)
+        validation = validate_access_member_preconfig(cluster, before)
+        if validation or before.serials != [serial]:
+            raise AppError("Không reload vì serial/model hiện tại không khớp pre-config đã lưu.")
+        checks = (
+            ("show switch", r"(?im)^\s*\*?\s*1\s+Active\b[^\n]*\bReady\s*$", "Switch 1 Active/Ready"),
+            ("show ip ssh", r"(?i)SSH Enabled\s*-\s*version 2(?:\.0)?", "SSHv2"),
+            ("show running-config | section line vty", None, "VTY local/SSH"),
+            ("show running-config | section line con 0", r"(?im)^line con(?:sole)? 0\s*$.*?^\s*login local\s*$", "Console local login"),
+            ("show running-config | include ^switch 1 priority", r"(?m)^switch 1 priority 15\s*$", "Priority 15"),
+            ("show running-config | section ip ssh pubkey-chain", r"(?im)^\s*username\s+\S+\s*$.*?^\s*key-string\s+\S+", "SSH public key present"),
+        )
+        failed: list[str] = []
+        for command, pattern, label in checks:
+            output = console.command(command)
+            steps.append(f"Pre-reload read-back: {label}")
+            check_passed = (
+                vty_local_ssh_configured(output)
+                if label == "VTY local/SSH" else bool(pattern and re.search(pattern, output, re.MULTILINE | re.DOTALL))
+            )
+            if not check_passed:
+                failed.append(label)
+        if failed:
+            raise AppError("Không reload vì pre-reload read-back chưa đạt: " + ", ".join(failed))
+
+        if progress_callback:
+            progress_callback("Đã lưu cấu hình trước đó; gửi lệnh reload cho switch đã xác nhận.")
+        console.serial.write(b"reload\r\n")
+        response, state = console._read_until_state(timeout=30)
+        steps.append("Gửi reload sau xác nhận người dùng")
+        if state != "reload_confirm":
+            raise AppError("Switch không đưa ra prompt xác nhận reload; app không gửi xác nhận tự động.")
+        console.serial.write(b"\r\n")
+        response, state = console._read_until_state(timeout=240)
+        if state not in {"wake", "auth", "prompt", "initial_config", "setup_enable_secret"}:
+            raise AppError("Console chưa trở về trạng thái khởi động có thể nhận diện sau reload.")
+        # Re-run the standard login/enable flow. Local credentials are requested in masked UI dialogs.
+        console.connect_and_enable()
+        console.command("terminal length 0")
+        facts = collect_facts(console, cluster)
+        validation = validate_access_member_preconfig(cluster, facts)
+        if validation or facts.serials != [serial]:
+            errors.extend(validation or ["Serial sau reboot khác serial đã xác nhận."])
+        for command, pattern, label in checks:
+            output = console.command(command)
+            steps.append(f"Post-reload read-back: {label}")
+            check_passed = (
+                vty_local_ssh_configured(output)
+                if label == "VTY local/SSH" else bool(pattern and re.search(pattern, output, re.MULTILINE | re.DOTALL))
+            )
+            if not check_passed:
+                errors.append("Sau reload chưa xác nhận " + label + ".")
+        outcome = "post_reload_verified" if not errors else "post_reload_needs_review"
+        if not facts.oob_ip or facts.oob_up_up is not True:
+            errors.append("OOB chưa có IP DHCP up/up nên chưa thể thử SSH từ mạng.")
+            if outcome == "post_reload_verified":
+                outcome = "post_reload_oob_pending"
+        report = save_report(cluster, port, facts, errors, outcome, steps)
+        return facts, errors, report
+    except AppError as exc:
+        errors.append(str(exc))
+        report = save_report(cluster, port, facts, errors, "post_reload_failed", steps)
         return facts, errors, report
     finally:
         console.close()

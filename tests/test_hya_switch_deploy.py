@@ -1,4 +1,5 @@
 import json
+import base64
 import tempfile
 import unittest
 from pathlib import Path
@@ -185,6 +186,226 @@ Po1 1000-1002,1200
         self.assertIn("ip address dhcp", plan)
         self.assertIn("login local", plan)
 
+    def test_member_preconfig_plan_redacts_public_key_and_password_slots(self):
+        key_blob = lambda value: len(value).to_bytes(4, "big") + value
+        key = "ssh-ed25519 " + base64.b64encode(
+            key_blob(b"ssh-ed25519") + key_blob(b"x" * 32)
+        ).decode() + " hya-mac"
+        cluster = {"id": "access-01", "model": "C9300L-24P", "role": "access"}
+        plan = app.access_member_preconfig_plan(cluster, "hya-admin", "hya.local", key, "17.16.1")
+        self.assertIn("switch 1 priority 15", plan)
+        self.assertIn("line console 0", plan)
+        self.assertIn("login local", plan)
+        self.assertIn("crypto key generate rsa", plan)
+        self.assertIn("Nếu hỏi modulus, app nhập 2048; nếu hỏi thay key, app trả lời no.", plan)
+        self.assertNotIn(key, "\n".join(plan))
+        self.assertIn("secret <nhập trong cửa sổ bảo mật>", "\n".join(plan))
+
+    def test_public_key_validation_rejects_type_mismatch_and_malformed_blob(self):
+        key_blob = lambda value: len(value).to_bytes(4, "big") + value
+        wrong_type = "ssh-ed25519 " + base64.b64encode(
+            key_blob(b"ssh-rsa") + key_blob(b"x" * 32)
+        ).decode()
+        with self.assertRaises(app.AppError):
+            app.validate_ssh_public_key(wrong_type)
+        with self.assertRaises(app.AppError):
+            app.validate_ssh_public_key("ssh-ed25519 not-base64")
+
+    def test_ed25519_requires_supported_ios_xe_release(self):
+        key_blob = lambda value: len(value).to_bytes(4, "big") + value
+        key = "ssh-ed25519 " + base64.b64encode(
+            key_blob(b"ssh-ed25519") + key_blob(b"x" * 32)
+        ).decode()
+        with self.assertRaisesRegex(app.AppError, "17.16.1"):
+            app.validate_ssh_public_key(key, "17.12.04")
+        self.assertEqual(key, app.validate_ssh_public_key(key, "17.16.1"))
+
+    def test_vty_readback_accepts_ios_split_ranges_and_requires_all_lines(self):
+        self.assertTrue(app.vty_local_ssh_configured(
+            "line vty 0 4\n login local\n transport input ssh\n"
+            "line vty 5 15\n login local\n transport input ssh\n"
+        ))
+        self.assertFalse(app.vty_local_ssh_configured(
+            "line vty 0 4\n login local\n transport input ssh\n"
+            "line vty 5 15\n login local\n transport input telnet ssh\n"
+        ))
+
+
+class SerialConsoleTests(unittest.TestCase):
+    def test_identifies_initial_configuration_dialog(self):
+        class FakeSerial:
+            def __init__(self):
+                self.data = bytearray(b"Would you like to enter the initial configuration dialog? [yes/no]: ")
+
+            @property
+            def in_waiting(self):
+                return len(self.data)
+
+            def read(self, count):
+                result = self.data[:count]
+                del self.data[:count]
+                return bytes(result)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        _, state = console._read_until_state(timeout=1)
+        self.assertEqual("initial_config", state)
+
+    def test_identifies_reload_confirmation_prompt(self):
+        class FakeSerial:
+            def __init__(self):
+                self.data = bytearray(b"Proceed with reload? [confirm]")
+
+            @property
+            def in_waiting(self):
+                return len(self.data)
+
+            def read(self, count):
+                result = self.data[:count]
+                del self.data[:count]
+                return bytes(result)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        _, state = console._read_until_state(timeout=1)
+        self.assertEqual("reload_confirm", state)
+
+    def test_identifies_rsa_modulus_prompt(self):
+        class FakeSerial:
+            def __init__(self, text):
+                self.data = bytearray(text.encode())
+
+            @property
+            def in_waiting(self):
+                return len(self.data)
+
+            def read(self, count):
+                result = self.data[:count]
+                del self.data[:count]
+                return bytes(result)
+
+        for prompt in (
+            "How many bits in the modulus [512]: ",
+            "Do you really want to replace them? [yes/no]: ",
+        ):
+            console = object.__new__(app.SerialConsole)
+            console.serial = FakeSerial(prompt)
+            _text, state = console._read_until_state(timeout=1)
+            self.assertEqual(
+                "rsa_modulus" if "modulus" in prompt else "rsa_replace_confirm",
+                state,
+            )
+
+    def test_rsa_key_command_sets_2048_bits_and_preserves_existing_keys(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("How many bits in the modulus [512]:", "rsa_modulus"),
+            ("Do you really want to replace them? [yes/no]:", "rsa_replace_confirm"),
+            ("Switch(config)#", "prompt"),
+        ])
+        console.command(
+            "crypto key generate rsa", timeout=120,
+            prompt_responses={"rsa_modulus": "2048", "rsa_replace_confirm": "no"},
+        )
+        self.assertEqual(
+            [b"crypto key generate rsa\r\n", b"2048\r\n", b"no\r\n"],
+            console.serial.writes,
+        )
+
+    def test_declines_wizard_before_entering_privileged_prompt(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console._read_until_state = Mock(side_effect=[
+            ("Would you like to enter the initial configuration dialog? [yes/no]: ", "initial_config"),
+            ("Switch#", "prompt"),
+        ])
+        console.connect_and_enable()
+        self.assertEqual([b"\r\n", b"no\r\n"], console.serial.writes)
+
+    def test_first_boot_enable_secret_is_confirmed_before_it_is_sent(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=["new-secret", "new-secret"])
+        console.progress_callback = None
+        console._read_until_state = Mock(return_value=("Enter enable secret:", "setup_enable_secret"))
+        # Replace the second read so the simulated switch accepts the new secret.
+        console._read_until_state = Mock(side_effect=[
+            ("Enter enable secret:", "setup_enable_secret"),
+            ("Switch#", "prompt"),
+        ])
+
+        console.connect_and_enable()
+
+        self.assertEqual([b"\r\n", b"new-secret\r\n"], console.serial.writes)
+        self.assertEqual(2, console.input_provider.call_count)
+
+    def test_first_boot_secret_mismatch_sends_no_secret(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=["secret-one", "secret-two"])
+        console.progress_callback = None
+        console._read_until_state = Mock(return_value=("Enter enable secret:", "setup_enable_secret"))
+
+        with self.assertRaisesRegex(app.AppError, "chưa gửi secret"):
+            console.connect_and_enable()
+
+        self.assertEqual([b"\r\n"], console.serial.writes)
+
+    def test_first_boot_secret_confirmation_prompt_reuses_confirmed_value(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=["new-secret", "new-secret"])
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Enter enable secret:", "setup_enable_secret"),
+            ("Confirm enable secret:", "setup_enable_secret_confirm"),
+            ("Switch#", "prompt"),
+        ])
+
+        console.connect_and_enable()
+
+        self.assertEqual(
+            [b"\r\n", b"new-secret\r\n", b"new-secret\r\n"],
+            console.serial.writes,
+        )
+
 
 class SvlVerificationTests(unittest.TestCase):
     def setUp(self):
@@ -264,6 +485,7 @@ Domain Number : 77
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 patch.object(app, "REPORT_DIR", Path(tmp)),
+                patch.object(app, "STATE_FILE", Path(tmp) / "deployment_state.json"),
                 patch.object(app, "SerialConsole", FakeConsole),
                 patch.object(app, "load_state", return_value=self.state),
                 patch.object(app, "collect_facts", return_value=self.facts),
@@ -379,6 +601,7 @@ class AccessApplyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with (
                 patch.object(app, "REPORT_DIR", Path(tmp)),
+                patch.object(app, "STATE_FILE", Path(tmp) / "deployment_state.json"),
                 patch.object(app, "SerialConsole", FakeConsole),
                 patch.object(app, "collect_facts", return_value=facts),
             ):
@@ -394,6 +617,180 @@ class AccessApplyTests(unittest.TestCase):
         self.assertIn("show switch", FakeConsole.commands)
         self.assertIn("show etherchannel load-balance", FakeConsole.commands)
         self.assertIn("ping 10.17.196.1 source Vlan1000", FakeConsole.commands)
+
+
+class AccessMemberPreconfigTests(unittest.TestCase):
+    def _key(self):
+        def ssh_string(value):
+            return len(value).to_bytes(4, "big") + value
+        return "ssh-rsa " + base64.b64encode(
+            ssh_string(b"ssh-rsa") + ssh_string(b"\x01\x00\x01")
+            + ssh_string(b"\x80" + b"k" * 127)
+        ).decode() + " test-key"
+
+    def test_preconfig_checks_reads_back_and_saves_without_reporting_secrets(self):
+        facts = app.DeviceFacts(
+            pid="C9300L-24P", serials=["FOC1234ABCD"], ios_xe="17.12.04",
+            interfaces=["Gi1/0/24"], oob_ip="192.0.2.25", oob_up_up=True,
+            ssh_v2_enabled=True,
+        )
+        cluster = {
+            "id": "access-01", "name": "Access 01", "role": "access",
+            "model": "C9300L-24P", "expected_serials": [],
+        }
+        public_key = self._key()
+        key_data = public_key.split()[1]
+
+        class FakeConsole:
+            all_commands = []
+
+            def __init__(self, *args, **kwargs):
+                self.calls = 0
+
+            def connect_and_enable(self):
+                pass
+
+            def command(self, command, timeout=20, **kwargs):
+                self.calls += 1
+                self.all_commands.append((command, kwargs))
+                if command == "show crypto key mypubkey rsa":
+                    return "No RSA key pair is present" if self.calls < 30 else "Key name: Switch.hya.local\nKey Data: 123"
+                if command == "show ip ssh":
+                    return "SSH Enabled - version 2.0"
+                if command == "show running-config | include ^switch 1 priority":
+                    return "switch 1 priority 15"
+                if command.startswith("show running-config | include ^username"):
+                    return "username hya-admin privilege 15 secret 9 HASHED"
+                if command == "show running-config | section line vty":
+                    return "line vty 0 15\n login local\n transport input ssh"
+                if command == "show running-config | section line con 0":
+                    return "line con 0\n login local"
+                if command == "show running-config | section ip ssh pubkey-chain":
+                    return f"username hya-admin\n key-string {key_data}"
+                if command == "show running-config | section interface GigabitEthernet0/0":
+                    return "interface GigabitEthernet0/0\n ip address dhcp\n no shutdown"
+                return "OK"
+
+            def close(self):
+                pass
+
+        FakeConsole.all_commands = []
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(app, "REPORT_DIR", Path(tmp)),
+                patch.object(app, "STATE_FILE", Path(tmp) / "deployment_state.json"),
+                patch.object(app, "SerialConsole", FakeConsole),
+                patch.object(app, "collect_facts", return_value=facts),
+            ):
+                report_path = app.preconfigure_access_member(
+                    cluster, facts, "/dev/fake", "hya-admin", "hya.local", public_key,
+                    confirmation="PRECONFIGURE access-01 FOC1234ABCD",
+                    input_provider=Mock(side_effect=["account-secret1", "account-secret1"]),
+                    progress_callback=lambda _message: None,
+                )
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            deployment_state = json.loads((Path(tmp) / "deployment_state.json").read_text(encoding="utf-8"))
+
+        self.assertEqual("preconfig_completed", report["outcome"])
+        self.assertEqual([], report["errors"])
+        self.assertEqual(
+            "FOC1234ABCD",
+            deployment_state["clusters"]["access-01"]["access_member_preconfig"]["serial"],
+        )
+        serialized = json.dumps(report)
+        self.assertNotIn("account-secret1", serialized)
+        self.assertNotIn(key_data, serialized)
+        commands = [command for command, _ in FakeConsole.all_commands]
+        self.assertIn("switch 1 priority 15", commands)
+        self.assertIn("line console 0", commands)
+        self.assertIn("transport input ssh", commands)
+        self.assertIn("crypto key generate rsa", commands)
+        rsa_call = next(item for item in FakeConsole.all_commands if item[0] == "crypto key generate rsa")
+        self.assertEqual(
+            {"rsa_modulus": "2048", "rsa_replace_confirm": "no"},
+            rsa_call[1]["prompt_responses"],
+        )
+        secret_command, secret_kwargs = next(
+            item for item in FakeConsole.all_commands if item[0].startswith("username hya-admin privilege")
+        )
+        self.assertIn("account-secret1", secret_command)
+        self.assertTrue(secret_kwargs["sensitive"])
+        key_command, key_kwargs = next(
+            item for item in FakeConsole.all_commands if item[0] == public_key
+        )
+        self.assertEqual(public_key, key_command)
+        self.assertTrue(key_kwargs["sensitive"])
+        self.assertEqual("write memory", commands[-1])
+
+    def test_reload_is_confirmed_then_post_boot_configuration_is_read_back(self):
+        facts = app.DeviceFacts(
+            pid="C9300L-24P", serials=["FOC1234ABCD"], ios_xe="17.12.04",
+            interfaces=["Gi1/0/24"], oob_ip="192.0.2.25", oob_up_up=True,
+            ssh_v2_enabled=True,
+        )
+        cluster = {"id": "access-01", "name": "Access 01", "role": "access", "model": "C9300L-24P"}
+
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, data):
+                self.writes.append(data)
+
+        class FakeConsole:
+            instance = None
+
+            def __init__(self, *args, **kwargs):
+                self.serial = FakeSerial()
+                self.read_states = [("Proceed with reload? [confirm]", "reload_confirm"), ("Press RETURN to get started", "wake")]
+                self.commands = []
+                FakeConsole.instance = self
+
+            def connect_and_enable(self):
+                pass
+
+            def command(self, command, timeout=20, **kwargs):
+                self.commands.append(command)
+                return {
+                    "show switch": "*1 Active 0000.0000.0001 15 V02 Ready",
+                    "show ip ssh": "SSH Enabled - version 2.0",
+                    "show running-config | section line vty": "line vty 0 15\n login local\n transport input ssh",
+                    "show running-config | section line con 0": "line con 0\n login local",
+                    "show running-config | include ^switch 1 priority": "switch 1 priority 15",
+                    "show running-config | section ip ssh pubkey-chain": "username hya-admin\n key-string AAAA",
+                }.get(command, "OK")
+
+            def _read_until_state(self, timeout=15):
+                return self.read_states.pop(0)
+
+            def close(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(app, "REPORT_DIR", Path(tmp)),
+                patch.object(app, "SerialConsole", FakeConsole),
+                patch.object(app, "collect_facts", return_value=facts),
+            ):
+                returned_facts, errors, report_path = app.reload_and_verify_access_member(
+                    cluster, "/dev/fake", "FOC1234ABCD", confirmation="RELOAD FOC1234ABCD",
+                )
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+
+        self.assertIs(returned_facts, facts)
+        self.assertEqual([], errors)
+        self.assertEqual("post_reload_verified", report["outcome"])
+        self.assertIn(b"reload\r\n", FakeConsole.instance.serial.writes)
+        self.assertIn(b"\r\n", FakeConsole.instance.serial.writes)
+
+    def test_reload_wrong_confirmation_does_not_open_console(self):
+        cluster = {"id": "access-01", "model": "C9300L-24P"}
+        with patch.object(app, "SerialConsole") as console:
+            with self.assertRaises(app.AppError):
+                app.reload_and_verify_access_member(
+                    cluster, "/dev/fake", "FOC1234ABCD", confirmation="RELOAD wrong",
+                )
+        console.assert_not_called()
 
 
 if __name__ == "__main__":
