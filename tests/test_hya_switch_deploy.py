@@ -280,6 +280,50 @@ Po1 1000-1002,1200
             app.validate_ssh_public_key(key, "17.12.04")
         self.assertEqual(key, app.validate_ssh_public_key(key, "17.16.1"))
 
+    def test_parse_ssh_key_input_accepts_cisco_key_hash_and_requires_algorithm(self):
+        fingerprint = "1337F6D8571153F88DA8CDA2A86C8716"
+        expected = {
+            "mode": "key-hash",
+            "algorithm": "ssh-ed25519",
+            "fingerprint": fingerprint,
+        }
+        self.assertEqual(
+            expected,
+            app.parse_ssh_key_input(f"ssh-ed25519 {fingerprint}", "17.18.03"),
+        )
+        self.assertEqual(
+            expected,
+            app.parse_ssh_key_input(f"key-hash ssh-ed25519 {fingerprint}", "17.18.03"),
+        )
+        with self.assertRaisesRegex(app.AppError, "thiếu loại key"):
+            app.parse_ssh_key_input(fingerprint, "17.18.03")
+        with self.assertRaisesRegex(app.AppError, "17.16.1"):
+            app.parse_ssh_key_input(f"ssh-ed25519 {fingerprint}", "17.12.04")
+
+    def test_hash_key_preview_redacts_fingerprint(self):
+        fingerprint = "1337F6D8571153F88DA8CDA2A86C8716"
+        plan = app.access_member_preconfig_plan(
+            {"id": "pilot", "model": "C9300L-24T-4X", "role": "access"},
+            "vietthang.dinh.adm", "hya.local",
+            f"ssh-ed25519 {fingerprint}", "17.18.03",
+        )
+        self.assertIn("key-hash ssh-ed25519 <fingerprint được che khỏi log>", plan)
+        self.assertNotIn(fingerprint, "\n".join(plan))
+
+    def test_ssh_key_readback_requires_fingerprint_under_selected_username(self):
+        fingerprint = "1337F6D8571153F88DA8CDA2A86C8716"
+        spec = {
+            "mode": "key-hash", "algorithm": "ssh-ed25519", "fingerprint": fingerprint,
+        }
+        self.assertTrue(app.ssh_key_configured(
+            f"username vietthang.dinh.adm\n key-hash ssh-ed25519 {fingerprint}",
+            "vietthang.dinh.adm", spec,
+        ))
+        self.assertFalse(app.ssh_key_configured(
+            f"username vietthang.dinh\n key-hash ssh-ed25519 {fingerprint}",
+            "vietthang.dinh.adm", spec,
+        ))
+
     def test_vty_readback_accepts_ios_split_ranges_and_requires_all_lines(self):
         self.assertTrue(app.vty_local_ssh_configured(
             "line vty 0 4\n login local\n transport input ssh\n"
@@ -1195,6 +1239,73 @@ class AccessMemberPreconfigTests(unittest.TestCase):
         self.assertEqual(public_key, key_command)
         self.assertTrue(key_kwargs["sensitive"])
         self.assertEqual("write memory", commands[-1])
+
+    def test_preconfig_applies_and_reads_back_cisco_ed25519_key_hash(self):
+        fingerprint = "1337F6D8571153F88DA8CDA2A86C8716"
+        username = "vietthang.dinh.adm"
+        key_input = f"ssh-ed25519 {fingerprint}"
+        facts = app.DeviceFacts(
+            pid="C9300L-24T-4X", serials=["FVH3026M4T2"], ios_xe="17.18.03",
+            interfaces=["Gi1/0/24"], oob_ip="192.0.2.36", oob_up_up=True,
+            ssh_v2_enabled=True,
+        )
+        cluster = {
+            "id": "macbook-c9300l-pilot", "name": "MacBook pilot", "role": "access",
+            "model": "C9300L-24T-4X", "expected_serials": [],
+        }
+
+        class FakeConsole:
+            commands = []
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def connect_and_enable(self):
+                pass
+
+            def command(self, command, **_kwargs):
+                self.commands.append(command)
+                if command == "show crypto key mypubkey rsa":
+                    return "Key name: Switch.hya.local"
+                if command == "show ip ssh":
+                    return "SSH Enabled - version 2.0"
+                if command == "show running-config | include ^switch 1 priority":
+                    return "switch 1 priority 15"
+                if command.startswith("show running-config | include ^username"):
+                    return f"username {username} privilege 15 secret 9 HASHED"
+                if command == "show running-config | section line vty":
+                    return "line vty 0 15\n login local\n transport input ssh"
+                if command == "show running-config | section line con 0":
+                    return "line con 0\n login local"
+                if command == "show running-config | section ip ssh pubkey-chain":
+                    return f"username {username}\n key-hash ssh-ed25519 {fingerprint}"
+                if command == "show running-config | section interface GigabitEthernet0/0":
+                    return "interface GigabitEthernet0/0\n ip address dhcp\n no shutdown"
+                return "OK"
+
+            def close(self):
+                pass
+
+        FakeConsole.commands = []
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(app, "REPORT_DIR", Path(tmp)),
+                patch.object(app, "STATE_FILE", Path(tmp) / "deployment_state.json"),
+                patch.object(app, "SerialConsole", FakeConsole),
+                patch.object(app, "collect_facts", return_value=facts),
+            ):
+                report_path = app.preconfigure_access_member(
+                    cluster, facts, "/dev/fake", username, "hya.local", key_input,
+                    confirmation=f"PRECONFIGURE {cluster['id']} {facts.serials[0]}",
+                    input_provider=Mock(side_effect=["account-secret1", "account-secret1"]),
+                    progress_callback=lambda _message: None,
+                )
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+
+        self.assertEqual("preconfig_completed", report["outcome"])
+        self.assertIn(f"key-hash ssh-ed25519 {fingerprint}", FakeConsole.commands)
+        self.assertNotIn("key-string", FakeConsole.commands)
+        self.assertNotIn(fingerprint, json.dumps(report))
 
     def test_reload_is_confirmed_then_post_boot_configuration_is_read_back(self):
         facts = app.DeviceFacts(

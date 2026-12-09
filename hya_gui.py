@@ -122,10 +122,10 @@ LANG = {
         "busy_apply": "Đang áp dụng cấu hình access",
         "busy_preconfig": "Đang pre-config member C9300L",
         "preconfig_title": "Pre-config member C9300L đầu tiên",
-        "preconfig_intro": "Chỉ cấu hình member đang nối console: SSH, user local, public key, console/VTY login và priority 15. Chưa cấu hình uplink stack hoặc IP VLAN 1000.",
+        "preconfig_intro": "Chỉ cấu hình member đang nối console: SSH, user local, public key, console/VTY login và priority 15. Chưa cấu hình uplink stack hoặc IP VLAN 1000. Nhập một dòng .pub hoặc `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; không nhập fingerprint trần.",
         "preconfig_username": "Tên user local",
         "preconfig_domain": "Domain cho RSA host key",
-        "preconfig_public_key": "SSH public key một dòng",
+        "preconfig_public_key": "SSH public key / Cisco key-hash",
         "preconfig_continue": "Xem lệnh & tiếp tục",
         "preconfig_confirm_title": "Xác nhận pre-config member",
         "preconfig_confirm_prompt": "Nhập chính xác {text} để cấu hình PID {pid}, serial {serial}:",
@@ -245,10 +245,10 @@ LANG = {
         "busy_apply": "Applying access configuration",
         "busy_preconfig": "Pre-configuring the C9300L member",
         "preconfig_title": "Pre-configure the first C9300L member",
-        "preconfig_intro": "Configures only the member connected to console: SSH, local user, public key, console/VTY login, and priority 15. Stack uplinks and VLAN 1000 IP are not configured yet.",
+        "preconfig_intro": "Configures only the member connected to console: SSH, local user, public key, console/VTY login, and priority 15. Stack uplinks and VLAN 1000 IP are not configured yet. Enter one .pub line or `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; do not enter a bare fingerprint.",
         "preconfig_username": "Local username",
         "preconfig_domain": "RSA host-key domain",
-        "preconfig_public_key": "One-line SSH public key",
+        "preconfig_public_key": "SSH public key / Cisco key-hash",
         "preconfig_continue": "Review commands & continue",
         "preconfig_confirm_title": "Confirm member pre-config",
         "preconfig_confirm_prompt": "Type {text} exactly to configure PID {pid}, serial {serial}:",
@@ -295,7 +295,10 @@ BACKEND_EN = (
     ("Pre-config member yêu cầu console chỉ nhận diện đúng một chassis serial.", "Member pre-config requires the console to identify exactly one chassis serial."),
     ("SSH Ed25519 cần IOS XE 17.16.1 trở lên trên Catalyst 9300; dùng RSA key nếu IOS XE cũ hơn.", "SSH Ed25519 requires IOS XE 17.16.1 or later on Catalyst 9300; use an RSA key on earlier IOS XE releases."),
     ("SSH public key phải là một dòng OpenSSH duy nhất.", "The SSH public key must be one OpenSSH line."),
-    ("SSH key chỉ hỗ trợ một dòng ssh-ed25519 hoặc ssh-rsa dạng public key.", "SSH keys must be a single ssh-ed25519 or ssh-rsa public-key line."),
+    ("SSH key cần là một dòng OpenSSH .pub, hoặc `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>` dạng Cisco key-hash.", "SSH key must be one OpenSSH .pub line or `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>` Cisco key-hash."),
+    ("Fingerprint thiếu loại key; nhập `ssh-ed25519 <fingerprint>` hoặc `ssh-rsa <fingerprint>` theo tài khoản đã cấp.", "The fingerprint is missing its key type; enter `ssh-ed25519 <fingerprint>` or `ssh-rsa <fingerprint>` for the approved account."),
+    ("Nhập một dòng: OpenSSH .pub hoặc ssh-ed25519/ssh-rsa kèm fingerprint Cisco.", "Enter one line: an OpenSSH .pub key or ssh-ed25519/ssh-rsa with a Cisco fingerprint."),
+    ("SSH key cần là text ASCII một dòng.", "SSH key must be single-line ASCII text."),
     ("Phần base64 của SSH public key không hợp lệ.", "The SSH public key base64 data is invalid."),
     ("Cấu trúc binary SSH public key không hợp lệ hoặc không khớp loại key.", "The SSH public-key binary structure is invalid or does not match its key type."),
     ("Domain name SSH không hợp lệ.", "The SSH domain name is invalid."),
@@ -550,7 +553,7 @@ class AccessMemberSetupDialog(QDialog):
         self.username.setPlaceholderText("e.g. hya-admin")
         self.domain = QLineEdit("hya.local")
         self.public_key = QPlainTextEdit()
-        self.public_key.setPlaceholderText("ssh-ed25519 AAAA... comment")
+        self.public_key.setPlaceholderText("ssh-ed25519 AAAA... | ssh-ed25519 <32-character hash>")
         self.public_key.setMaximumHeight(105)
         form.addRow(LANG[locale]["preconfig_username"], self.username)
         form.addRow(LANG[locale]["preconfig_domain"], self.domain)

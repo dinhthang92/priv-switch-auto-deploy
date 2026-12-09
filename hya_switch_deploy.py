@@ -473,7 +473,10 @@ def validate_ssh_public_key(public_key: str, ios_xe: str | None = None) -> str:
         raise AppError("SSH public key phải là một dòng OpenSSH duy nhất.")
     parts = value.split()
     if len(parts) < 2 or parts[0] not in {"ssh-ed25519", "ssh-rsa"}:
-        raise AppError("SSH key chỉ hỗ trợ một dòng ssh-ed25519 hoặc ssh-rsa dạng public key.")
+        raise AppError(
+            "SSH key cần là một dòng OpenSSH .pub, hoặc `ssh-ed25519 <fingerprint>` / "
+            "`ssh-rsa <fingerprint>` dạng Cisco key-hash."
+        )
     try:
         value.encode("ascii")
     except UnicodeEncodeError as exc:
@@ -514,6 +517,73 @@ def validate_ssh_public_key(public_key: str, ios_xe: str | None = None) -> str:
     return value
 
 
+def parse_ssh_key_input(key_input: str, ios_xe: str | None = None) -> dict[str, str]:
+    """Accept one OpenSSH .pub line or a Cisco key-hash algorithm/fingerprint pair."""
+    value = key_input.strip()
+    if "\n" in value or "\r" in value or len(value) > 8192:
+        raise AppError("Nhập một dòng: OpenSSH .pub hoặc ssh-ed25519/ssh-rsa kèm fingerprint Cisco.")
+    try:
+        value.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise AppError("SSH key cần là text ASCII một dòng.") from exc
+
+    parts = value.split()
+    if parts and parts[0] == "key-hash":
+        parts = parts[1:]
+    if len(parts) == 1 and re.fullmatch(r"[0-9A-Fa-f]{32}", parts[0]):
+        raise AppError(
+            "Fingerprint thiếu loại key; nhập `ssh-ed25519 "
+            "<fingerprint>` hoặc `ssh-rsa <fingerprint>` theo tài khoản đã cấp."
+        )
+    if (
+        len(parts) == 2
+        and parts[0] in {"ssh-ed25519", "ssh-rsa"}
+        and re.fullmatch(r"[0-9A-Fa-f]{32}", parts[1])
+    ):
+        if parts[0] == "ssh-ed25519":
+            version = re.match(r"^(\d+)\.(\d+)\.(\d+)", ios_xe or "")
+            if not version or tuple(int(part) for part in version.groups()) < (17, 16, 1):
+                raise AppError(
+                    "SSH Ed25519 cần IOS XE 17.16.1 trở lên trên Catalyst 9300; "
+                    "dùng fingerprint ssh-rsa nếu IOS XE cũ hơn."
+                )
+        return {
+            "mode": "key-hash",
+            "algorithm": parts[0],
+            "fingerprint": parts[1].upper(),
+        }
+
+    public_key = validate_ssh_public_key(value, ios_xe)
+    return {
+        "mode": "key-string",
+        "algorithm": public_key.split()[0],
+        "public_key": public_key,
+    }
+
+
+def ssh_key_configured(output: str, username: str, key_spec: dict[str, str]) -> bool:
+    """Confirm the selected key entry is under the exact local username stanza."""
+    selected_user = False
+    for line in output.splitlines():
+        user_match = re.match(r"^\s*username\s+(\S+)\s*$", line, re.I)
+        if user_match:
+            selected_user = user_match.group(1) == username
+            continue
+        if not selected_user:
+            continue
+        if key_spec["mode"] == "key-hash":
+            if re.match(
+                rf"^\s*key-hash\s+{re.escape(key_spec['algorithm'])}\s+"
+                rf"{re.escape(key_spec['fingerprint'])}\s*$",
+                line,
+                re.I,
+            ):
+                return True
+        elif key_spec["public_key"].split()[1] in line:
+            return True
+    return False
+
+
 def access_member_preconfig_plan(
     cluster: dict[str, Any], username: str, domain_name: str, public_key: str,
     ios_xe: str | None = None,
@@ -527,7 +597,7 @@ def access_member_preconfig_plan(
         domain,
     ):
         raise AppError("Domain name SSH không hợp lệ.")
-    validate_ssh_public_key(public_key, ios_xe)
+    key_spec = parse_ssh_key_input(public_key, ios_xe)
     if not is_access_model(cluster.get("model")):
         raise AppError("Pre-config member chỉ hỗ trợ profile access C9300L.")
     return [
@@ -540,7 +610,11 @@ def access_member_preconfig_plan(
         "ip ssh version 2",
         "ip ssh pubkey-chain",
         f"username {username}",
-        "key-string <public key được che khỏi log>",
+        (
+            "key-string <public key được che khỏi log>"
+            if key_spec["mode"] == "key-string"
+            else f"key-hash {key_spec['algorithm']} <fingerprint được che khỏi log>"
+        ),
         "end",
         "configure terminal",
         "line vty 0 15",
@@ -1404,6 +1478,7 @@ def preconfigure_access_member(
     if errors:
         raise AppError("Không pre-config vì nhận diện chưa đạt:\n- " + "\n- ".join(errors))
     preview = access_member_preconfig_plan(cluster, username, domain_name, public_key, facts.ios_xe)
+    key_spec = parse_ssh_key_input(public_key, facts.ios_xe)
     expected_confirmation = f"PRECONFIGURE {cluster['id']} {facts.serials[0]}"
     if confirmation != expected_confirmation:
         raise AppError("Xác nhận pre-config không khớp; switch chưa nhận cấu hình.")
@@ -1458,8 +1533,20 @@ def preconfigure_access_member(
             ("ip ssh version 2", "Bật SSHv2", False),
             ("ip ssh pubkey-chain", "Mở cấu hình SSH public key", False),
             (f"username {username}", "Gắn public key vào tài khoản", False),
-            ("key-string", "Nhập public key", False),
-            (public_key.strip(), "Gửi public key (đã che)", True),
+        ])
+        if key_spec["mode"] == "key-hash":
+            configuration.append((
+                f"key-hash {key_spec['algorithm']} {key_spec['fingerprint']}",
+                "Gắn Cisco key-hash vào tài khoản",
+                False,
+            ))
+        else:
+            configuration.extend([
+                ("key-string", "Mở chế độ nhập public key", False),
+                (key_spec["public_key"], "Gửi public key (đã che)", True),
+                ("exit", "Thoát chế độ nhập public key", False),
+            ])
+        configuration.extend([
             ("end", "Kết thúc cấu hình public key", False),
             ("configure terminal", "Tiếp tục cấu hình quản trị", False),
             ("line vty 0 15", "Mở line VTY", False),
@@ -1494,7 +1581,11 @@ def preconfigure_access_member(
             (f"show running-config | include ^username {re.escape(username)} ", lambda out: bool(re.search(rf"(?m)^username {re.escape(username)} privilege 15 (?:secret|password)\b", out)), "local user privilege 15"),
             ("show running-config | section line vty", vty_local_ssh_configured, "VTY local/SSH"),
             ("show running-config | section line con 0", lambda out: bool(re.search(r"(?im)^line con(?:sole)? 0\s*$", out) and re.search(r"(?im)^\s*login local\s*$", out)), "console local login"),
-            ("show running-config | section ip ssh pubkey-chain", lambda out: public_key.split()[1] in out and username in out, "SSH public key"),
+            (
+                "show running-config | section ip ssh pubkey-chain",
+                lambda out: ssh_key_configured(out, username, key_spec),
+                "SSH public key",
+            ),
             ("show running-config | section interface GigabitEthernet0/0", lambda out: bool(re.search(r"(?im)^\s*ip address dhcp\s*$", out) and re.search(r"(?im)^\s*no shutdown\s*$", out)), "OOB DHCP configuration"),
             ("show crypto key mypubkey rsa", lambda out: bool(re.search(r"(?i)(?:Key name\s*:|Key label\s*:|Key pair was generated|Key Data\s*:)", out)), "RSA host key"),
         ]
