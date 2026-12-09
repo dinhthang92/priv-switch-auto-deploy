@@ -670,6 +670,8 @@ class SerialConsole:
                 return text, "setup_enable_secret"
             if re.search(r"(?i)confirm enable secret\s*:\s*$", text):
                 return text, "setup_enable_secret_confirm"
+            if re.search(r"(?i)would you like to terminate autoinstall\?\s*\[yes\]\s*:\s*$", text):
+                return text, "autoinstall_confirm"
             if re.search(r"(?i)how many bits in the modulus\s*\[[^\]]+\]\s*:\s*$", text):
                 return text, "rsa_modulus"
             if re.search(r"(?i)do you really want to replace them\?\s*\[yes/no\]\s*:\s*$", text):
@@ -696,24 +698,46 @@ class SerialConsole:
                 # Keep this read-only: decline the setup wizard and let IOS XE reach its CLI.
                 self.serial.write(b"no\r\n")
                 continue
+            if state == "autoinstall_confirm":
+                self.serial.write(b"yes\r\n")
+                continue
             if state == "setup_enable_secret":
-                secret = self._ask("Enable secret mới cho switch:", password=True)
-                confirmation = self._ask("Nhập lại enable secret để xác nhận:", password=True)
-                if not secret or secret != confirmation:
-                    raise AppError("Enable secret trống hoặc hai lần nhập không khớp; app chưa gửi secret.")
-                self.serial.write(secret.encode() + b"\r\n")
-                response, state = self._read_until_state(timeout=12)
-                if state == "setup_enable_secret_confirm":
-                    self.serial.write(confirmation.encode() + b"\r\n")
+                for attempt in range(3):
+                    secret = self._ask("Enable secret mới cho switch:", password=True)
+                    confirmation = self._ask("Nhập lại enable secret để xác nhận:", password=True)
+                    if not secret or secret != confirmation:
+                        secret = confirmation = ""
+                        if attempt < 2:
+                            continue
+                        raise AppError(
+                            "Enable secret trống hoặc nhập không khớp sau 3 lần; app chưa gửi giá trị cuối."
+                        )
+
+                    self.serial.write(secret.encode() + b"\r\n")
                     response, state = self._read_until_state(timeout=12)
-                secret = confirmation = ""
-                if state == "prompt":
-                    if re.search(r"(?m)>\s*$", response):
-                        self._enable()
-                    return
-                raise AppError(
-                    "Switch không trở về CLI sau khi nhận enable secret; app dừng để không trả lời nhầm prompt khởi tạo."
-                )
+                    if state == "setup_enable_secret_confirm":
+                        self.serial.write(confirmation.encode() + b"\r\n")
+                        response, state = self._read_until_state(timeout=30)
+                    secret = confirmation = ""
+
+                    if state == "setup_enable_secret":
+                        # IOS XE may reject a weak/mismatched first-boot value and ask again.
+                        if attempt < 2:
+                            continue
+                        raise AppError(
+                            "IOS XE vẫn yêu cầu enable secret sau 3 lần; app dừng và không gửi lệnh cấu hình."
+                        )
+                    if state == "autoinstall_confirm":
+                        # Cisco's documented no-wizard path asks to terminate autoinstall before the CLI.
+                        self.serial.write(b"yes\r\n")
+                        response, state = self._read_until_state(timeout=60)
+                    if state == "prompt":
+                        if re.search(r"(?m)>\s*$", response):
+                            self._enable()
+                        return
+                    raise AppError(
+                        "Switch không trở về CLI sau khi nhận enable secret; app dừng để không trả lời nhầm prompt khởi tạo."
+                    )
             if state == "prompt":
                 if re.search(r"(?m)[>#]\s*$", response) and not re.search(r"(?m)#\s*$", response):
                     self._enable()

@@ -270,6 +270,25 @@ class SerialConsoleTests(unittest.TestCase):
         _, state = console._read_until_state(timeout=1)
         self.assertEqual("reload_confirm", state)
 
+    def test_identifies_autoinstall_confirmation_prompt(self):
+        class FakeSerial:
+            def __init__(self):
+                self.data = bytearray(b"Would you like to terminate autoinstall? [yes]: ")
+
+            @property
+            def in_waiting(self):
+                return len(self.data)
+
+            def read(self, count):
+                result = self.data[:count]
+                del self.data[:count]
+                return bytes(result)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        _, state = console._read_until_state(timeout=1)
+        self.assertEqual("autoinstall_confirm", state)
+
     def test_identifies_rsa_modulus_prompt(self):
         class FakeSerial:
             def __init__(self, text):
@@ -372,14 +391,94 @@ class SerialConsoleTests(unittest.TestCase):
 
         console = object.__new__(app.SerialConsole)
         console.serial = FakeSerial()
-        console.input_provider = Mock(side_effect=["secret-one", "secret-two"])
+        console.input_provider = Mock(side_effect=["secret-one", "secret-two"] * 3)
         console.progress_callback = None
         console._read_until_state = Mock(return_value=("Enter enable secret:", "setup_enable_secret"))
 
-        with self.assertRaisesRegex(app.AppError, "chưa gửi secret"):
+        with self.assertRaisesRegex(app.AppError, "chưa gửi giá trị cuối"):
             console.connect_and_enable()
 
         self.assertEqual([b"\r\n"], console.serial.writes)
+        self.assertEqual(6, console.input_provider.call_count)
+
+    def test_first_boot_secret_mismatch_retries_before_sending(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=[
+            "first-entry", "mismatched-entry", "AcceptedSecret1!", "AcceptedSecret1!",
+        ])
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Enter enable secret:", "setup_enable_secret"),
+            ("Confirm enable secret:", "setup_enable_secret_confirm"),
+            ("Switch#", "prompt"),
+        ])
+        console.connect_and_enable()
+        self.assertEqual(
+            [b"\r\n", b"AcceptedSecret1!\r\n", b"AcceptedSecret1!\r\n"],
+            console.serial.writes,
+        )
+
+    def test_first_boot_terminates_autoinstall_after_confirming_secret(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=["AcceptedSecret1!", "AcceptedSecret1!"])
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Enter enable secret:", "setup_enable_secret"),
+            ("Confirm enable secret:", "setup_enable_secret_confirm"),
+            ("Would you like to terminate autoinstall? [yes]:", "autoinstall_confirm"),
+            ("Switch#", "prompt"),
+        ])
+        console.connect_and_enable()
+        self.assertEqual(
+            [b"\r\n", b"AcceptedSecret1!\r\n", b"AcceptedSecret1!\r\n", b"yes\r\n"],
+            console.serial.writes,
+        )
+
+    def test_first_boot_reprompts_when_switch_rejects_secret(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=[
+            "RejectedSecret1!", "RejectedSecret1!", "AcceptedSecret2!", "AcceptedSecret2!",
+        ])
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Enter enable secret:", "setup_enable_secret"),
+            ("Confirm enable secret:", "setup_enable_secret_confirm"),
+            ("Enter enable secret:", "setup_enable_secret"),
+            ("Confirm enable secret:", "setup_enable_secret_confirm"),
+            ("Switch#", "prompt"),
+        ])
+        console.connect_and_enable()
+        self.assertEqual(
+            [
+                b"\r\n", b"RejectedSecret1!\r\n", b"RejectedSecret1!\r\n",
+                b"AcceptedSecret2!\r\n", b"AcceptedSecret2!\r\n",
+            ],
+            console.serial.writes,
+        )
 
     def test_first_boot_secret_confirmation_prompt_reuses_confirmed_value(self):
         class FakeSerial:
