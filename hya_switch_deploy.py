@@ -720,6 +720,7 @@ class SerialConsole:
         )
 
     def connect_and_enable(self) -> None:
+        secret_for_enable = ""
         self.serial.write(b"\r\n")
         for _ in range(4):
             response, state = self._read_until_state(timeout=12)
@@ -742,24 +743,30 @@ class SerialConsole:
                     )
                     if not confirmation:
                         raise AppError("Enable secret xác nhận không được để trống; app chưa gửi giá trị.")
+                    secret_for_enable = confirmation
                     self.serial.write(confirmation.encode() + b"\r\n")
                     confirmation = ""
                     response, state = self._read_until_state(timeout=30)
                     if state != "setup_enable_secret_confirm":
                         break
                     if attempt == 2:
+                        secret_for_enable = ""
                         raise AppError(
                             "Switch vẫn chờ xác nhận enable secret sau 3 lần; app chưa gửi lệnh cấu hình."
                         )
                 if state == "setup_enable_secret":
+                    secret_for_enable = ""
                     continue
                 response, state = self._continue_known_boot_prompts(response, state)
                 if state == "prompt":
                     if re.search(r"(?m)>\s*$", response):
-                        self._enable()
+                        self._enable(secret_for_enable or None)
+                    secret_for_enable = ""
                     return
                 if state == "setup_enable_secret":
+                    secret_for_enable = ""
                     continue
+                secret_for_enable = ""
                 raise AppError(
                     "Switch không trở về CLI sau bước xác nhận enable secret; "
                     "app dừng trước khi gửi lệnh cấu hình."
@@ -769,6 +776,7 @@ class SerialConsole:
                     secret = self._ask("Enable secret mới cho switch:", password=True)
                     confirmation = self._ask("Nhập lại enable secret để xác nhận:", password=True)
                     if not secret or secret != confirmation:
+                        secret_for_enable = ""
                         secret = confirmation = ""
                         if attempt < 2:
                             continue
@@ -776,6 +784,7 @@ class SerialConsole:
                             "Enable secret trống hoặc nhập không khớp sau 3 lần; app chưa gửi giá trị cuối."
                         )
 
+                    secret_for_enable = secret
                     self.serial.write(secret.encode() + b"\r\n")
                     response, state = self._read_until_state(timeout=12)
                     if state == "setup_enable_secret_confirm":
@@ -785,13 +794,15 @@ class SerialConsole:
 
                     if state == "setup_enable_secret":
                         # IOS XE may reject a weak/mismatched first-boot value and ask again.
+                        secret_for_enable = ""
                         if attempt < 2:
                             continue
                         raise AppError(firstboot_enable_secret_feedback(response))
                     response, state = self._continue_known_boot_prompts(response, state)
                     if state == "prompt":
                         if re.search(r"(?m)>\s*$", response):
-                            self._enable()
+                            self._enable(secret_for_enable or None)
+                        secret_for_enable = ""
                         return
                     raise AppError(
                         "Switch không trở về CLI sau khi nhận enable secret; app dừng để không trả lời nhầm prompt khởi tạo."
@@ -816,9 +827,11 @@ class SerialConsole:
         raise AppError("Không xác định được prompt CLI; hãy đăng nhập thủ công rồi chạy lại.")
 
     def _continue_known_boot_prompts(self, response: str, state: str) -> tuple[str, str]:
-        """Answer only the two documented, non-configuration first-boot questions."""
+        """Advance only through known, non-configuration first-boot prompts."""
         for _ in range(4):
-            if state == "initial_config":
+            if state == "wake":
+                self.serial.write(b"\r\n")
+            elif state == "initial_config":
                 self.serial.write(b"no\r\n")
             elif state == "autoinstall_confirm":
                 self.serial.write(b"yes\r\n")
@@ -827,11 +840,11 @@ class SerialConsole:
             response, state = self._read_until_state(timeout=60)
         raise AppError("Switch lặp lại prompt khởi tạo; app dừng trước khi gửi lệnh cấu hình.")
 
-    def _enable(self) -> None:
+    def _enable(self, known_password: str | None = None) -> None:
         self.serial.write(b"enable\r\n")
         response, state = self._read_until_state(timeout=10)
         if state == "auth" and re.search(r"(?i)password\s*:\s*$", response):
-            password = self._ask("Enable password:", password=True)
+            password = known_password or self._ask("Enable password:", password=True)
             self.serial.write(password.encode() + b"\r\n")
             response, state = self._read_until_state(timeout=10)
         if state != "prompt" or not re.search(r"(?m)#\s*$", response):
