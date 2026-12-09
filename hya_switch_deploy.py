@@ -50,7 +50,15 @@ PROFILES: dict[str, dict[str, Any]] = {
         "role": "access",
         "uplinks": ("Gi1/0/24", "Gi2/0/24"),
     },
+    "C9300L-24T-4X": {
+        "role": "access",
+        "uplinks": ("Gi1/0/24", "Gi2/0/24"),
+    },
 }
+
+
+def is_access_model(model: str | None) -> bool:
+    return bool(model and PROFILES.get(model, {}).get("role") == "access")
 
 IOS_IFACE_RE = re.compile(
     r"^\s*((?:HundredGigE|Hu|TwentyFiveGigE|Twe|TenGigabitEthernet|Te|"
@@ -64,6 +72,7 @@ CLI_ERROR_RE = re.compile(
     r"(?im)^\s*(?:%\s*(?:invalid|incomplete|ambiguous|authorization|error)|"
     r"command rejected|error:)",
 )
+SERIAL_LINE_ENDING = b"\r"
 
 
 class AppError(Exception):
@@ -144,7 +153,7 @@ def load_inventory(path: Path) -> list[dict[str, Any]]:
             )
         if cluster.get("enabled", True) is True and len(expected_serials) != 2:
             raise AppError(f"Cụm {cluster['id']}: cụm đang bật cần đúng hai serial thiết bị đã kiểm kê.")
-        if cluster["model"] == "C9300L-24P":
+        if is_access_model(cluster["model"]):
             access_clusters.append(cluster)
             ip = cluster.get("vlan1000_ip")
             if not isinstance(ip, str) or not re.fullmatch(
@@ -190,7 +199,9 @@ def parse_facts(version_output: str, inventory_output: str, interfaces_output: s
     pids = re.findall(r"\bPID:\s*([A-Z0-9][A-Z0-9-]+)", combined, re.IGNORECASE)
     if not pids:
         pids = re.findall(
-            r"\b(C9500-(?:24Y4C|48Y4C)|C9300L-24P)\b", combined, re.IGNORECASE
+            r"\b(C9500-(?:24Y4C|48Y4C)|C9300L-(?:24P|24T-4X))\b",
+            combined,
+            re.IGNORECASE,
         )
     device_pid = next((p.upper() for p in pids if p.upper() in PROFILES), None)
 
@@ -202,7 +213,7 @@ def parse_facts(version_output: str, inventory_output: str, interfaces_output: s
         if (
             name_match
             and serial_match
-            and re.search(r"(?i)\b(?:chassis|switch(?:\s*\d+)?)\b", name_match.group(1))
+            and re.fullmatch(r"(?i)(?:chassis|switch\s*\d*)", name_match.group(1).strip())
         ):
             serials.append(serial_match.group(1))
     if not serials:
@@ -280,7 +291,7 @@ def validate_device(cluster: dict[str, Any], facts: DeviceFacts) -> list[str]:
     expected_serials = cluster.get("expected_serials", [])
     # Each C9500 chassis is staged through its own console before the pair is formed.
     # For access, both stack members should appear in the inventory output.
-    if expected_serials and expected_model == "C9300L-24P":
+    if expected_serials and is_access_model(expected_model):
         actual = {serial.upper() for serial in facts.serials}
         wanted = {serial.upper() for serial in expected_serials}
         if wanted != actual:
@@ -435,10 +446,12 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
 def validate_access_member_preconfig(cluster: dict[str, Any], facts: DeviceFacts) -> list[str]:
     """Validate a single, identified C9300L before a second stack member is added."""
     errors: list[str] = []
-    if cluster.get("model") != "C9300L-24P" or cluster.get("role") != "access":
-        return ["Pre-config member chỉ hỗ trợ cụm access C9300L-24P."]
-    if facts.pid != "C9300L-24P":
-        errors.append(f"PID thực tế {facts.pid or 'không đọc được'} khác model C9300L-24P.")
+    if not is_access_model(cluster.get("model")) or cluster.get("role") != "access":
+        return ["Pre-config member chỉ hỗ trợ profile access C9300L."]
+    if facts.pid != cluster["model"]:
+        errors.append(
+            f"PID thực tế {facts.pid or 'không đọc được'} khác model {cluster['model']}."
+        )
     if len(facts.serials) != 1:
         errors.append("Pre-config member yêu cầu console chỉ nhận diện đúng một chassis serial.")
     elif cluster.get("expected_serials"):
@@ -515,8 +528,8 @@ def access_member_preconfig_plan(
     ):
         raise AppError("Domain name SSH không hợp lệ.")
     validate_ssh_public_key(public_key, ios_xe)
-    if cluster.get("model") != "C9300L-24P":
-        raise AppError("Pre-config member chỉ hỗ trợ C9300L-24P.")
+    if not is_access_model(cluster.get("model")):
+        raise AppError("Pre-config member chỉ hỗ trợ profile access C9300L.")
     return [
         "configure terminal",
         "switch 1 priority 15",
@@ -721,18 +734,18 @@ class SerialConsole:
 
     def connect_and_enable(self) -> None:
         secret_for_enable = ""
-        self.serial.write(b"\r\n")
+        self.serial.write(SERIAL_LINE_ENDING)
         for _ in range(4):
             response, state = self._read_until_state(timeout=12)
             if state == "wake":
-                self.serial.write(b"\r\n")
+                self.serial.write(SERIAL_LINE_ENDING)
                 continue
             if state == "initial_config":
                 # Keep this read-only: decline the setup wizard and let IOS XE reach its CLI.
-                self.serial.write(b"no\r\n")
+                self.serial.write(b"no" + SERIAL_LINE_ENDING)
                 continue
             if state == "autoinstall_confirm":
-                self.serial.write(b"yes\r\n")
+                self.serial.write(b"yes" + SERIAL_LINE_ENDING)
                 continue
             if state == "setup_enable_secret_confirm":
                 # A prior app run may have stopped after IOS XE accepted the first entry.
@@ -744,7 +757,7 @@ class SerialConsole:
                     if not confirmation:
                         raise AppError("Enable secret xác nhận không được để trống; app chưa gửi giá trị.")
                     secret_for_enable = confirmation
-                    self.serial.write(confirmation.encode() + b"\r\n")
+                    self.serial.write(confirmation.encode() + SERIAL_LINE_ENDING)
                     confirmation = ""
                     response, state = self._read_until_state(timeout=30)
                     if state != "setup_enable_secret_confirm":
@@ -785,10 +798,10 @@ class SerialConsole:
                         )
 
                     secret_for_enable = secret
-                    self.serial.write(secret.encode() + b"\r\n")
+                    self.serial.write(secret.encode() + SERIAL_LINE_ENDING)
                     response, state = self._read_until_state(timeout=12)
                     if state == "setup_enable_secret_confirm":
-                        self.serial.write(confirmation.encode() + b"\r\n")
+                        self.serial.write(confirmation.encode() + SERIAL_LINE_ENDING)
                         response, state = self._read_until_state(timeout=30)
                     secret = confirmation = ""
 
@@ -813,11 +826,11 @@ class SerialConsole:
                 return
             if re.search(r"(?i)username|login\s*:\s*$", response):
                 username = self._ask("Tên đăng nhập console:")
-                self.serial.write(username.encode() + b"\r\n")
+                self.serial.write(username.encode() + SERIAL_LINE_ENDING)
                 response, state = self._read_until_state(timeout=12)
             if state == "auth" and re.search(r"(?i)password\s*:\s*$", response):
                 password = self._ask("Mật khẩu console:", password=True)
-                self.serial.write(password.encode() + b"\r\n")
+                self.serial.write(password.encode() + SERIAL_LINE_ENDING)
                 response, state = self._read_until_state(timeout=12)
                 if state == "auth":
                     raise AppError("Đăng nhập console chưa thành công; xác thực lại bằng terminal ngoài app.")
@@ -830,18 +843,18 @@ class SerialConsole:
         """Advance only through known, non-configuration first-boot prompts."""
         for _ in range(4):
             if state == "wake":
-                self.serial.write(b"\r\n")
+                self.serial.write(SERIAL_LINE_ENDING)
             elif state == "initial_config":
-                self.serial.write(b"no\r\n")
+                self.serial.write(b"no" + SERIAL_LINE_ENDING)
             elif state == "autoinstall_confirm":
-                self.serial.write(b"yes\r\n")
+                self.serial.write(b"yes" + SERIAL_LINE_ENDING)
             else:
                 return response, state
             response, state = self._read_until_state(timeout=60)
         raise AppError("Switch lặp lại prompt khởi tạo; app dừng trước khi gửi lệnh cấu hình.")
 
     def _enable(self, known_password: str | None = None) -> None:
-        self.serial.write(b"enable\r\n")
+        self.serial.write(b"enable" + SERIAL_LINE_ENDING)
         response, state = self._read_until_state(timeout=10)
         if state == "prompt" and re.search(r"(?m)#\s*$", response):
             return
@@ -850,7 +863,7 @@ class SerialConsole:
             if returned_to_user_exec:
                 # A rejected enable password returns to Switch>; issue enable again
                 # before asking the next masked password entry.
-                self.serial.write(b"enable\r\n")
+                self.serial.write(b"enable" + SERIAL_LINE_ENDING)
                 response, state = self._read_until_state(timeout=10)
                 if state == "prompt" and re.search(r"(?m)#\s*$", response):
                     return
@@ -868,7 +881,7 @@ class SerialConsole:
                     else "Switch từ chối; nhập lại enable secret đã đặt lúc khởi tạo:"
                 )
                 password = self._ask(prompt, password=True)
-            self.serial.write(password.encode() + b"\r\n")
+            self.serial.write(password.encode() + SERIAL_LINE_ENDING)
             password = ""
             response, state = self._read_until_state(timeout=10)
             if state == "prompt" and re.search(r"(?m)#\s*$", response):
@@ -884,12 +897,18 @@ class SerialConsole:
     ) -> str:
         if self.progress_callback:
             self.progress_callback(f"Đang chạy: {progress_label or command}")
-        self.serial.write(command.encode("ascii", errors="strict") + b"\r\n")
+        # A previous command's final prompt or line ending can arrive just after
+        # _read_until_state() returns. Discard any such tail before sending the
+        # next command so it cannot be mistaken for that command's response.
+        reset_input_buffer = getattr(self.serial, "reset_input_buffer", None)
+        if callable(reset_input_buffer):
+            reset_input_buffer()
+        self.serial.write(command.encode("ascii", errors="strict") + SERIAL_LINE_ENDING)
         response, state = self._read_until_state(timeout=timeout)
         remaining_responses = dict(prompt_responses or {})
         while state in remaining_responses:
             answer = remaining_responses.pop(state)
-            self.serial.write(answer.encode("ascii", errors="strict") + b"\r\n")
+            self.serial.write(answer.encode("ascii", errors="strict") + SERIAL_LINE_ENDING)
             response, state = self._read_until_state(timeout=timeout)
         if state != "prompt":
             if sensitive:
@@ -934,7 +953,9 @@ def collect_facts(console: SerialConsole, cluster: dict[str, Any]) -> DeviceFact
     version = console.command("show version")
     inventory = console.command("show inventory")
     interfaces = console.command("show interfaces status")
-    oob = console.command("show ip interface brief vrf Mgmt-vrf")
+    # IOS XE on Catalyst 9300 does not accept a VRF suffix for this command.
+    # The supported brief form includes all interfaces, including Gi0/0 in Mgmt-vrf.
+    oob = console.command("show ip interface brief")
     ssh = console.command("show ip ssh")
     transceiver_outputs: dict[str, str] = {}
     if cluster["model"].startswith("C9500-"):
@@ -1202,7 +1223,7 @@ def verify_ssh_oob(
     """Read the current OOB address over console and verify a trusted SSH login."""
     facts: DeviceFacts | None = None
     errors: list[str] = []
-    steps: list[str] = ["show ip interface brief vrf Mgmt-vrf", "show ip ssh"]
+    steps: list[str] = ["show ip interface brief", "show ip ssh"]
     console = SerialConsole(port, input_provider=input_provider, progress_callback=progress_callback)
     try:
         console.connect_and_enable()
@@ -1216,7 +1237,7 @@ def verify_ssh_oob(
             errors.append(f"PID thực tế {facts.pid or 'không đọc được'} không khớp {cluster['model']}.")
         expected = {str(serial).upper() for serial in cluster.get("expected_serials", [])}
         actual = {serial.upper() for serial in facts.serials}
-        if cluster["model"] == "C9300L-24P" and expected != actual:
+        if is_access_model(cluster["model"]) and expected != actual:
             errors.append("Serial thiết bị qua console không khớp chính xác stack trong inventory.")
         elif expected and not expected.intersection(actual):
             errors.append("Serial thiết bị qua console không khớp inventory.")
@@ -1521,7 +1542,7 @@ def reload_and_verify_access_member(
 ) -> tuple[DeviceFacts | None, list[str], Path]:
     """Reload a saved single access member and verify local access over its console."""
     expected_confirmation = f"RELOAD {serial}"
-    if cluster.get("model") != "C9300L-24P" or confirmation != expected_confirmation:
+    if not is_access_model(cluster.get("model")) or confirmation != expected_confirmation:
         raise AppError("Reload bị hủy: cần đúng cụm C9300L và xác nhận RELOAD <serial>.")
     console = SerialConsole(port, input_provider=input_provider, progress_callback=progress_callback)
     facts: DeviceFacts | None = None
@@ -1557,12 +1578,12 @@ def reload_and_verify_access_member(
 
         if progress_callback:
             progress_callback("Đã lưu cấu hình trước đó; gửi lệnh reload cho switch đã xác nhận.")
-        console.serial.write(b"reload\r\n")
+        console.serial.write(b"reload" + SERIAL_LINE_ENDING)
         response, state = console._read_until_state(timeout=30)
         steps.append("Gửi reload sau xác nhận người dùng")
         if state != "reload_confirm":
             raise AppError("Switch không đưa ra prompt xác nhận reload; app không gửi xác nhận tự động.")
-        console.serial.write(b"\r\n")
+        console.serial.write(SERIAL_LINE_ENDING)
         response, state = console._read_until_state(timeout=240)
         if state not in {"wake", "auth", "prompt", "initial_config", "setup_enable_secret"}:
             raise AppError("Console chưa trở về trạng thái khởi động có thể nhận diện sau reload.")
@@ -1608,7 +1629,7 @@ def apply_access(
     errors = validate_device(cluster, facts)
     if errors:
         raise AppError("Không áp cấu hình vì preflight không đạt:\n- " + "\n- ".join(errors))
-    if cluster["model"] != "C9300L-24P":
+    if not is_access_model(cluster["model"]):
         raise AppError("Lệnh apply hiện chỉ hỗ trợ profile C9300L access; C9500 đang ở chế độ plan theo chassis.")
     if cluster.get("enabled", True) is not True:
         raise AppError(f"Cụm {cluster['id']} đang disabled trong inventory; chưa được phép apply.")
@@ -1644,7 +1665,7 @@ def apply_access(
 
         # Read-back checks are limited to CLI state; a real SSH login still needs the HYA account.
         checks = [
-            ("show ip interface brief vrf Mgmt-vrf", r"(?im)^\s*GigabitEthernet0/0\s+\S+\s+\S+\s+\S+\s+up\s+up\s*$"),
+            ("show ip interface brief", r"(?im)^\s*GigabitEthernet0/0\s+\S+\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show ip ssh", r"(?i)SSH Enabled\s*-\s*version 2\.0|SSH Enabled - version 2"),
             ("show switch", r"(?ms)(?=.*^\s*\*?\s*1\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)(?=.*^\s*\*?\s*2\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)"),
             ("show etherchannel summary", r"(?m)^\s*1\s+Po1\(SU\)\s+.*\bGi1/0/24\(P\).*\bGi2/0/24\(P\)"),
@@ -1805,7 +1826,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Preflight đạt. Báo cáo: {report}")
             return 0
         if args.action == "plan":
-            if cluster["model"] == "C9300L-24P":
+            if is_access_model(cluster["model"]):
                 lines = access_config_plan(cluster)
             else:
                 port = choose_port(args.port or cluster.get("console_port"))
@@ -1829,7 +1850,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Báo cáo: {report}")
             return 0
         if args.action == "apply":
-            if cluster["model"] != "C9300L-24P":
+            if not is_access_model(cluster["model"]):
                 raise AppError("Profile C9500 chưa hỗ trợ apply tự động; hãy dùng plan để rà soát từng chassis.")
             port = choose_port(args.port or cluster.get("console_port"))
             facts, errors, report = run_preflight(cluster, port)

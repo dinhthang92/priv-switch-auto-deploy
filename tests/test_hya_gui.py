@@ -74,6 +74,32 @@ class DesktopWindowTests(unittest.TestCase):
                 )
                 window.close()
 
+    def test_task_completion_enables_preconfig_after_storing_facts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp)
+            with (
+                patch.object(hya_gui.backend, "APP_DATA_DIR", app_dir),
+                patch.object(hya_gui.backend, "DEFAULT_INVENTORY", app_dir / "inventory.json"),
+                patch.object(hya_gui.backend, "STATE_FILE", app_dir / "deployment_state.json"),
+            ):
+                window = hya_gui.MainWindow()
+                window.cluster_list.setCurrentRow(2)
+                window.busy = True
+                window.active_worker = object()
+                facts = hya_gui.backend.DeviceFacts(
+                    "C9300L-24P", ["FOC1234ABCD"], "17.12.04", ["Gi1/0/24"]
+                )
+
+                def store_facts(_result):
+                    window.last_facts = facts
+                    window.last_facts_cluster = window.selected_cluster["id"]
+
+                window._task_finished(None, store_facts)
+
+                self.assertFalse(window.busy)
+                self.assertTrue(window.preconfig_button.isEnabled())
+                window.close()
+
 
 if __name__ == "__main__":
     unittest.main()

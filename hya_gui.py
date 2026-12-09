@@ -131,7 +131,7 @@ LANG = {
         "preconfig_confirm_prompt": "Nhập chính xác {text} để cấu hình PID {pid}, serial {serial}:",
         "preconfig_done": "Pre-config member đã lưu. Báo cáo: {report}",
         "status_preconfig_done": "Pre-config đã lưu · xem báo cáo và nghiệm thu SSH/OOB",
-        "preconfig_need_identify": "Nhận diện đúng một C9300L-24P trước khi pre-config member.",
+        "preconfig_need_identify": "Nhận diện đúng một member của profile access C9300L trước khi pre-config.",
         "preconfig_saved_warning": "Cấu hình đã lưu nhưng OOB chưa có DHCP up/up; app chưa thể thử SSH qua mạng.",
         "reload_member": "Reload & kiểm tra lại",
         "busy_reload_member": "Đang reload và kiểm tra member",
@@ -254,7 +254,7 @@ LANG = {
         "preconfig_confirm_prompt": "Type {text} exactly to configure PID {pid}, serial {serial}:",
         "preconfig_done": "Member pre-config saved. Report: {report}",
         "status_preconfig_done": "Pre-config saved · review the report and verify SSH/OOB",
-        "preconfig_need_identify": "Identify exactly one C9300L-24P before pre-configuring a member.",
+        "preconfig_need_identify": "Identify exactly one member of a C9300L access profile before pre-configuring it.",
         "preconfig_saved_warning": "Configuration was saved but OOB has no up/up DHCP address; the app could not test SSH over the network.",
         "reload_member": "Reload & recheck member",
         "busy_reload_member": "Reloading and checking the member",
@@ -291,7 +291,7 @@ LANG = {
 BACKEND_EN = (
     ("Tên đăng nhập console:", "Console username:"),
     ("Mật khẩu console:", "Console password:"),
-    ("Pre-config member chỉ hỗ trợ cụm access C9300L-24P.", "Member pre-config supports access clusters with C9300L-24P only."),
+    ("Pre-config member chỉ hỗ trợ profile access C9300L.", "Member pre-config supports C9300L access profiles only."),
     ("Pre-config member yêu cầu console chỉ nhận diện đúng một chassis serial.", "Member pre-config requires the console to identify exactly one chassis serial."),
     ("SSH Ed25519 cần IOS XE 17.16.1 trở lên trên Catalyst 9300; dùng RSA key nếu IOS XE cũ hơn.", "SSH Ed25519 requires IOS XE 17.16.1 or later on Catalyst 9300; use an RSA key on earlier IOS XE releases."),
     ("SSH public key phải là một dòng OpenSSH duy nhất.", "The SSH public key must be one OpenSSH line."),
@@ -1063,7 +1063,7 @@ class MainWindow(QMainWindow):
         self._update_action_visibility()
 
     def _update_action_visibility(self) -> None:
-        is_access = bool(self.selected_cluster and self.selected_cluster["model"] == "C9300L-24P")
+        is_access = bool(self.selected_cluster and backend.is_access_model(self.selected_cluster["model"]))
         is_c9500 = bool(self.selected_cluster and self.selected_cluster["model"].startswith("C9500-"))
         self.deploy_button.setVisible(is_access)
         self.preconfig_button.setVisible(is_access)
@@ -1079,7 +1079,7 @@ class MainWindow(QMainWindow):
             except backend.AppError:
                 saved_member = None
         has_saved_member = bool(
-            saved_member and saved_member.get("model") == "C9300L-24P" and saved_member.get("serial")
+            saved_member and backend.is_access_model(saved_member.get("model")) and saved_member.get("serial")
         )
         self.reload_member_button.setVisible(bool(is_access and has_saved_member))
         for button in (self.preflight_button, self.plan_button, self.refresh_button, self.browse_button, self.reload_button, self.deploy_button, self.preconfig_button, self.stage_button, self.verify_svl_button, self.verify_ssh_button, self.reload_member_button):
@@ -1089,7 +1089,8 @@ class MainWindow(QMainWindow):
         self.stage_button.setEnabled(not self.busy and cluster_enabled)
         identified_single_access = bool(
             is_access and self.selected_cluster and self.last_facts_cluster == self.selected_cluster.get("id")
-            and self.last_facts and self.last_facts.pid == "C9300L-24P" and len(self.last_facts.serials) == 1
+            and self.last_facts and self.last_facts.pid == self.selected_cluster.get("model")
+            and len(self.last_facts.serials) == 1
         )
         self.preconfig_button.setEnabled(not self.busy and identified_single_access)
         self.reload_member_button.setEnabled(not self.busy and has_saved_member)
@@ -1162,8 +1163,8 @@ class MainWindow(QMainWindow):
     def _task_finished(self, result: Any, on_success: Callable[[Any], None]) -> None:
         self.busy = False
         self.language_combo.setEnabled(True)
-        self._update_action_visibility()
         on_success(result)
+        self._update_action_visibility()
         self.active_worker = None
 
     def preflight_selected(self) -> None:
@@ -1214,7 +1215,7 @@ class MainWindow(QMainWindow):
             self._error(self.t("need_cluster"))
             return
         try:
-            if cluster["model"] == "C9300L-24P":
+            if backend.is_access_model(cluster["model"]):
                 commands = backend.access_config_plan(cluster)
             else:
                 if self.last_facts_cluster != cluster["id"] or self.last_facts is None:
@@ -1368,7 +1369,7 @@ class MainWindow(QMainWindow):
 
     def reload_preconfigured_member(self) -> None:
         cluster = self.selected_cluster
-        if not cluster or cluster.get("model") != "C9300L-24P":
+        if not cluster or not backend.is_access_model(cluster.get("model")):
             return
         try:
             saved = backend.load_state().get("clusters", {}).get(cluster["id"], {}).get(

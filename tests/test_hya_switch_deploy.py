@@ -29,6 +29,18 @@ class InventoryTests(unittest.TestCase):
         clusters = app.load_inventory(Path("inventory.example.json"))
         self.assertEqual(5, len(clusters))
 
+    def test_disabled_24t_4x_access_pilot_inventory_is_valid(self):
+        data = {"version": 1, "clusters": [{
+            "id": "macbook-pilot", "name": "MacBook pilot", "role": "access",
+            "model": "C9300L-24T-4X", "enabled": False,
+            "vlan1000_ip": "10.17.196.105", "expected_serials": [],
+        }]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "inventory.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            clusters = app.load_inventory(path)
+        self.assertEqual("C9300L-24T-4X", clusters[0]["model"])
+
     def test_duplicate_id_is_rejected(self):
         data = {
             "version": 1,
@@ -74,6 +86,54 @@ class InventoryTests(unittest.TestCase):
 
 
 class RecognitionTests(unittest.TestCase):
+    def test_identifies_full_24t_4x_pid_and_ignores_power_supply_serial(self):
+        inventory = '''NAME: "c93xxL Stack", DESCR: "Cisco Catalyst 9300L"
+PID: C9300L-24T-4X, VID: V01, SN: STACKVIRTUAL
+NAME: "Switch 1", DESCR: "Cisco Catalyst 9300L"
+PID: C9300L-24T-4X, VID: V01, SN: FOCREALCHASSIS
+NAME: "StackAdapter1/1", DESCR: "Stack Adapter"
+PID: C9300L-STACK-A, VID: V01, SN: STACKADAPTER
+NAME: "Switch 1 - Power Supply B", DESCR: "350W AC Power Supply"
+PID: PWR-C1-350WAC-P, VID: V01, SN: POWERSUPPLY
+'''
+        facts = app.parse_facts(
+            "Cisco IOS XE Software, Version 17.12.04\n",
+            inventory,
+            "Gi1/0/24 connected 1 a-full a-1000 10/100/1000BaseTX\n",
+        )
+        self.assertEqual("C9300L-24T-4X", facts.pid)
+        self.assertEqual(["FOCREALCHASSIS"], facts.serials)
+
+    def test_preconfig_accepts_exact_24t_4x_access_profile(self):
+        cluster = {"role": "access", "model": "C9300L-24T-4X", "expected_serials": []}
+        facts = app.DeviceFacts(
+            "C9300L-24T-4X", ["FOC1234ABCD"], "17.12.04", ["Gi1/0/24"],
+        )
+        self.assertEqual([], app.validate_access_member_preconfig(cluster, facts))
+
+    def test_collect_facts_uses_catalyst_supported_oob_interface_command(self):
+        class FakeConsole:
+            def __init__(self):
+                self.commands = []
+
+            def command(self, command, **_kwargs):
+                self.commands.append(command)
+                return {
+                    "show version": VERSION,
+                    "show inventory": INVENTORY,
+                    "show interfaces status": INTERFACES,
+                    "show ip interface brief": "GigabitEthernet0/0 192.0.2.33 YES DHCP up up\n",
+                    "show ip ssh": "SSH Enabled - version 2.0\n",
+                }.get(command, "")
+
+        console = FakeConsole()
+        facts = app.collect_facts(console, {"model": "C9300L-24P"})
+
+        self.assertIn("show ip interface brief", console.commands)
+        self.assertNotIn("show ip interface brief vrf Mgmt-vrf", console.commands)
+        self.assertEqual("192.0.2.33", facts.oob_ip)
+        self.assertTrue(facts.oob_up_up)
+
     def test_reads_model_serial_ios_and_ports(self):
         facts = app.parse_facts(
             VERSION, INVENTORY, INTERFACES,
@@ -232,6 +292,29 @@ Po1 1000-1002,1200
 
 
 class SerialConsoleTests(unittest.TestCase):
+    def test_command_discards_stale_input_before_sending(self):
+        class FakeSerial:
+            def __init__(self):
+                self.events = []
+
+            def reset_input_buffer(self):
+                self.events.append("reset")
+
+            def write(self, value):
+                self.events.append(("write", value))
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.progress_callback = None
+        console._read_until_state = Mock(return_value=("Switch#", "prompt"))
+
+        console.command("show ip ssh")
+
+        self.assertEqual(
+            ["reset", ("write", b"show ip ssh\r")],
+            console.serial.events,
+        )
+
     def test_normalizes_ansi_and_carriage_return_around_console_prompts(self):
         class FakeSerial:
             def __init__(self, data):
@@ -389,7 +472,7 @@ class SerialConsoleTests(unittest.TestCase):
             prompt_responses={"rsa_modulus": "2048", "rsa_replace_confirm": "no"},
         )
         self.assertEqual(
-            [b"crypto key generate rsa\r\n", b"2048\r\n", b"no\r\n"],
+            [b"crypto key generate rsa\r", b"2048\r", b"no\r"],
             console.serial.writes,
         )
 
@@ -408,7 +491,7 @@ class SerialConsoleTests(unittest.TestCase):
             ("Switch#", "prompt"),
         ])
         console.connect_and_enable()
-        self.assertEqual([b"\r\n", b"no\r\n"], console.serial.writes)
+        self.assertEqual([b"\r", b"no\r"], console.serial.writes)
 
     def test_first_boot_enable_secret_is_confirmed_before_it_is_sent(self):
         class FakeSerial:
@@ -431,7 +514,7 @@ class SerialConsoleTests(unittest.TestCase):
 
         console.connect_and_enable()
 
-        self.assertEqual([b"\r\n", b"new-secret\r\n"], console.serial.writes)
+        self.assertEqual([b"\r", b"new-secret\r"], console.serial.writes)
         self.assertEqual(2, console.input_provider.call_count)
 
     def test_first_boot_secret_mismatch_sends_no_secret(self):
@@ -451,7 +534,7 @@ class SerialConsoleTests(unittest.TestCase):
         with self.assertRaisesRegex(app.AppError, "chưa gửi giá trị cuối"):
             console.connect_and_enable()
 
-        self.assertEqual([b"\r\n"], console.serial.writes)
+        self.assertEqual([b"\r"], console.serial.writes)
         self.assertEqual(6, console.input_provider.call_count)
 
     def test_first_boot_feedback_is_actionable_and_never_echoes_console_text(self):
@@ -487,7 +570,7 @@ class SerialConsoleTests(unittest.TestCase):
         ])
         console.connect_and_enable()
         self.assertEqual(
-            [b"\r\n", b"AcceptedSecret1!\r\n", b"AcceptedSecret1!\r\n"],
+            [b"\r", b"AcceptedSecret1!\r", b"AcceptedSecret1!\r"],
             console.serial.writes,
         )
 
@@ -513,7 +596,7 @@ class SerialConsoleTests(unittest.TestCase):
         console.connect_and_enable()
 
         self.assertEqual(
-            [b"\r\n", b"AcceptedSecret1!\r\n", b"no\r\n", b"yes\r\n"],
+            [b"\r", b"AcceptedSecret1!\r", b"no\r", b"yes\r"],
             console.serial.writes,
         )
         console.input_provider.assert_called_once_with(
@@ -544,8 +627,8 @@ class SerialConsoleTests(unittest.TestCase):
 
         self.assertEqual(
             [
-                b"\r\n", b"AcceptedSecret1!\r\n", b"\r\n",
-                b"enable\r\n", b"AcceptedSecret1!\r\n",
+                b"\r", b"AcceptedSecret1!\r", b"\r",
+                b"enable\r", b"AcceptedSecret1!\r",
             ],
             console.serial.writes,
         )
@@ -574,7 +657,7 @@ class SerialConsoleTests(unittest.TestCase):
         console._enable()
 
         self.assertEqual(
-            [b"enable\r\n", b"wrong-value\r\n", b"enable\r\n", b"AcceptedSecret1!\r\n"],
+            [b"enable\r", b"wrong-value\r", b"enable\r", b"AcceptedSecret1!\r"],
             console.serial.writes,
         )
         console.input_provider.assert_has_calls([
@@ -607,8 +690,8 @@ class SerialConsoleTests(unittest.TestCase):
 
         self.assertEqual(
             [
-                b"enable\r\n", b"wrong-one\r\n", b"enable\r\n", b"wrong-two\r\n",
-                b"enable\r\n", b"wrong-three\r\n",
+                b"enable\r", b"wrong-one\r", b"enable\r", b"wrong-two\r",
+                b"enable\r", b"wrong-three\r",
             ],
             console.serial.writes,
         )
@@ -633,7 +716,7 @@ class SerialConsoleTests(unittest.TestCase):
         ])
         console.connect_and_enable()
         self.assertEqual(
-            [b"\r\n", b"AcceptedSecret1!\r\n", b"AcceptedSecret1!\r\n", b"yes\r\n"],
+            [b"\r", b"AcceptedSecret1!\r", b"AcceptedSecret1!\r", b"yes\r"],
             console.serial.writes,
         )
 
@@ -660,7 +743,7 @@ class SerialConsoleTests(unittest.TestCase):
         console.connect_and_enable()
 
         self.assertEqual(
-            [b"\r\n", b"TestSecret123\r\n", b"TestSecret123\r\n", b"no\r\n", b"yes\r\n"],
+            [b"\r", b"TestSecret123\r", b"TestSecret123\r", b"no\r", b"yes\r"],
             console.serial.writes,
         )
 
@@ -688,8 +771,8 @@ class SerialConsoleTests(unittest.TestCase):
         console.connect_and_enable()
         self.assertEqual(
             [
-                b"\r\n", b"RejectedSecret1!\r\n", b"RejectedSecret1!\r\n",
-                b"AcceptedSecret2!\r\n", b"AcceptedSecret2!\r\n",
+                b"\r", b"RejectedSecret1!\r", b"RejectedSecret1!\r",
+                b"AcceptedSecret2!\r", b"AcceptedSecret2!\r",
             ],
             console.serial.writes,
         )
@@ -715,7 +798,7 @@ class SerialConsoleTests(unittest.TestCase):
         console.connect_and_enable()
 
         self.assertEqual(
-            [b"\r\n", b"new-secret\r\n", b"new-secret\r\n"],
+            [b"\r", b"new-secret\r", b"new-secret\r"],
             console.serial.writes,
         )
 
@@ -882,12 +965,14 @@ class AccessApplyTests(unittest.TestCase):
             "approved_vlans": [1000],
         }
         outputs = {
-            "show ip interface brief vrf Mgmt-vrf": "GigabitEthernet0/0 192.0.2.25 YES DHCP up up",
             "show ip ssh": "SSH Enabled - version 2.0",
             "show switch": "*1 Active 0000.0000.0001 5 V02 Ready\n 2 Standby 0000.0000.0002 1 V02 Ready",
             "show etherchannel summary": "1 Po1(SU) LACP Gi1/0/24(P) Gi2/0/24(P)",
             "show etherchannel load-balance": "EtherChannel Load-Balancing Method: src-dst-ip",
-            "show ip interface brief": "Vlan1000 10.17.196.105 YES manual up up",
+            "show ip interface brief": (
+                "GigabitEthernet0/0 192.0.2.25 YES DHCP up up\n"
+                "Vlan1000 10.17.196.105 YES manual up up"
+            ),
             "show running-config | include ^ip default-gateway": "ip default-gateway 10.17.196.1",
             "show interfaces trunk": "Port Vlans allowed on trunk\nPo1 1000\nPort Vlans allowed and active in management domain\nPo1 1000",
             "ping 10.17.196.1 source Vlan1000": "Success rate is 100 percent (5/5)",
@@ -1093,8 +1178,8 @@ class AccessMemberPreconfigTests(unittest.TestCase):
         self.assertIs(returned_facts, facts)
         self.assertEqual([], errors)
         self.assertEqual("post_reload_verified", report["outcome"])
-        self.assertIn(b"reload\r\n", FakeConsole.instance.serial.writes)
-        self.assertIn(b"\r\n", FakeConsole.instance.serial.writes)
+        self.assertIn(b"reload\r", FakeConsole.instance.serial.writes)
+        self.assertIn(b"\r", FakeConsole.instance.serial.writes)
 
     def test_reload_wrong_confirmation_does_not_open_console(self):
         cluster = {"id": "access-01", "model": "C9300L-24P"}
