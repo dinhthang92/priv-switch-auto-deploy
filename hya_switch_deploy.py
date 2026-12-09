@@ -846,11 +846,18 @@ class SerialConsole:
         if state == "prompt" and re.search(r"(?m)#\s*$", response):
             return
         for attempt in range(3):
+            returned_to_user_exec = state == "prompt" and re.search(r"(?m)>\s*$", response)
+            if returned_to_user_exec:
+                # A rejected enable password returns to Switch>; issue enable again
+                # before asking the next masked password entry.
+                self.serial.write(b"enable\r\n")
+                response, state = self._read_until_state(timeout=10)
+                if state == "prompt" and re.search(r"(?m)#\s*$", response):
+                    return
             waiting_for_password = state == "auth" and re.search(
                 r"(?i)password\s*:\s*$", response
             )
-            returned_to_user_exec = state == "prompt" and re.search(r"(?m)>\s*$", response)
-            if not (waiting_for_password or returned_to_user_exec):
+            if not waiting_for_password:
                 raise AppError("Không nhận được prompt enable password; app dừng trước khi cấu hình.")
             if attempt == 0 and known_password:
                 password = known_password

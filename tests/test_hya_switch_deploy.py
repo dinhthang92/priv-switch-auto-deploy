@@ -567,13 +567,14 @@ class SerialConsoleTests(unittest.TestCase):
         console._read_until_state = Mock(side_effect=[
             ("Password:", "auth"),
             ("Switch>", "prompt"),
+            ("Password:", "auth"),
             ("Switch#", "prompt"),
         ])
 
         console._enable()
 
         self.assertEqual(
-            [b"enable\r\n", b"wrong-value\r\n", b"AcceptedSecret1!\r\n"],
+            [b"enable\r\n", b"wrong-value\r\n", b"enable\r\n", b"AcceptedSecret1!\r\n"],
             console.serial.writes,
         )
         console.input_provider.assert_has_calls([
@@ -595,7 +596,9 @@ class SerialConsoleTests(unittest.TestCase):
         console._read_until_state = Mock(side_effect=[
             ("Password:", "auth"),
             ("Switch>", "prompt"),
+            ("Password:", "auth"),
             ("Switch>", "prompt"),
+            ("Password:", "auth"),
             ("Switch>", "prompt"),
         ])
 
@@ -603,7 +606,10 @@ class SerialConsoleTests(unittest.TestCase):
             console._enable()
 
         self.assertEqual(
-            [b"enable\r\n", b"wrong-one\r\n", b"wrong-two\r\n", b"wrong-three\r\n"],
+            [
+                b"enable\r\n", b"wrong-one\r\n", b"enable\r\n", b"wrong-two\r\n",
+                b"enable\r\n", b"wrong-three\r\n",
+            ],
             console.serial.writes,
         )
 
