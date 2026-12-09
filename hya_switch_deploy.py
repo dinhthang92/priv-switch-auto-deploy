@@ -69,6 +69,21 @@ class AppError(Exception):
     pass
 
 
+def firstboot_enable_secret_feedback(output: str) -> str:
+    """Return only a safe, actionable hint; never surface raw first-boot console text."""
+    lowered = output.casefold()
+    if re.search(r"(?:passwords?|secrets?)\s+(?:do not|don't|did not)\s+match|mismatch", lowered):
+        return (
+            "IOS XE báo hai lần enable secret không khớp. Hãy nhập lại cùng một giá trị vào hai ô; "
+            "app không ghi secret vào log."
+        )
+    return (
+        "IOS XE vẫn hỏi enable secret. Kiểm tra hai ô nhập trùng khớp; Catalyst 9300 IOS XE 17.7+ "
+        "yêu cầu 10–32 ký tự, có chữ hoa, chữ thường và chữ số, đồng thời không chứa từ cisco. "
+        "App chưa gửi lệnh cấu hình."
+    )
+
+
 @dataclass
 class DeviceFacts:
     pid: str | None
@@ -724,9 +739,7 @@ class SerialConsole:
                         # IOS XE may reject a weak/mismatched first-boot value and ask again.
                         if attempt < 2:
                             continue
-                        raise AppError(
-                            "IOS XE vẫn yêu cầu enable secret sau 3 lần; app dừng và không gửi lệnh cấu hình."
-                        )
+                        raise AppError(firstboot_enable_secret_feedback(response))
                     if state == "autoinstall_confirm":
                         # Cisco's documented no-wizard path asks to terminate autoinstall before the CLI.
                         self.serial.write(b"yes\r\n")

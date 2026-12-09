@@ -401,6 +401,18 @@ class SerialConsoleTests(unittest.TestCase):
         self.assertEqual([b"\r\n"], console.serial.writes)
         self.assertEqual(6, console.input_provider.call_count)
 
+    def test_first_boot_feedback_is_actionable_and_never_echoes_console_text(self):
+        mismatch = app.firstboot_enable_secret_feedback(
+            "% Passwords do not match.\nEnter enable secret:"
+        )
+        policy = app.firstboot_enable_secret_feedback(
+            "% Password must have minimum length and contain a number.\nEnter enable secret:"
+        )
+        self.assertIn("không khớp", mismatch)
+        self.assertIn("10–32", policy)
+        self.assertNotIn("Enter enable secret", mismatch)
+        self.assertNotIn("Enter enable secret", policy)
+
     def test_first_boot_secret_mismatch_retries_before_sending(self):
         class FakeSerial:
             def __init__(self):
