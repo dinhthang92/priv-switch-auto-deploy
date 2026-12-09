@@ -58,6 +58,7 @@ IOS_IFACE_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 PROMPT_RE = re.compile(r"(?m)(?:^|\r?\n)[^\r\n]{0,100}[>#]\s*$")
+ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
 AUTH_RE = re.compile(r"(?i)(username|login|password)\s*:\s*$")
 CLI_ERROR_RE = re.compile(
     r"(?im)^\s*(?:%\s*(?:invalid|incomplete|ambiguous|authorization|error)|"
@@ -667,13 +668,21 @@ class SerialConsole:
     def close(self) -> None:
         self.serial.close()
 
+    @staticmethod
+    def _normalize_console_text(data: bytes | bytearray) -> str:
+        """Remove terminal control sequences that can hide an otherwise valid CLI prompt."""
+        text = bytes(data).decode("utf-8", errors="replace")
+        text = ANSI_ESCAPE_RE.sub("", text).replace("\x00", "").replace("\x08", "")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        return re.sub(r"[\x01-\x09\x0b-\x1f\x7f]", "", text)
+
     def _read_until_state(self, timeout: float = 15) -> tuple[str, str]:
         chunks = bytearray()
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             waiting = max(1, min(4096, self.serial.in_waiting or 1))
             chunks.extend(self.serial.read(waiting))
-            text = chunks.decode("utf-8", errors="replace").replace("\x00", "")
+            text = self._normalize_console_text(chunks).rstrip()
             if re.search(r"(?i)press\s+return\s+to\s+get\s+started", text):
                 return text, "wake"
             if re.search(
@@ -685,7 +694,7 @@ class SerialConsole:
                 return text, "setup_enable_secret"
             if re.search(r"(?i)confirm enable secret\s*:\s*$", text):
                 return text, "setup_enable_secret_confirm"
-            if re.search(r"(?i)would you like to terminate autoinstall\?\s*\[yes\]\s*:\s*$", text):
+            if re.search(r"(?i)would you like to terminate autoinstall\?\s*\[yes(?:/no)?\]\s*:\s*$", text):
                 return text, "autoinstall_confirm"
             if re.search(r"(?i)how many bits in the modulus\s*\[[^\]]+\]\s*:\s*$", text):
                 return text, "rsa_modulus"
@@ -700,7 +709,15 @@ class SerialConsole:
             if "--More--" in text:
                 self.serial.write(b" ")
                 chunks = bytearray(text.replace("--More--", "").encode("utf-8", errors="ignore"))
-        raise AppError("Hết thời gian chờ phản hồi console; kiểm tra cáp, baud rate và trạng thái switch.")
+        if chunks:
+            raise AppError(
+                "Hết thời gian chờ phản hồi console; đã nhận dữ liệu nhưng không khớp prompt được hỗ trợ. "
+                "App không hiển thị nội dung thô để tránh lộ thông tin console. Kiểm tra baud rate/trạng thái switch."
+            )
+        raise AppError(
+            "Hết thời gian chờ phản hồi console; không nhận được byte nào từ cổng đã chọn. "
+            "Kiểm tra cáp, cổng USB console, baud rate và trạng thái switch."
+        )
 
     def connect_and_enable(self) -> None:
         self.serial.write(b"\r\n")
@@ -740,10 +757,7 @@ class SerialConsole:
                         if attempt < 2:
                             continue
                         raise AppError(firstboot_enable_secret_feedback(response))
-                    if state == "autoinstall_confirm":
-                        # Cisco's documented no-wizard path asks to terminate autoinstall before the CLI.
-                        self.serial.write(b"yes\r\n")
-                        response, state = self._read_until_state(timeout=60)
+                    response, state = self._continue_known_boot_prompts(response, state)
                     if state == "prompt":
                         if re.search(r"(?m)>\s*$", response):
                             self._enable()
@@ -769,6 +783,18 @@ class SerialConsole:
                     self._enable()
                 return
         raise AppError("Không xác định được prompt CLI; hãy đăng nhập thủ công rồi chạy lại.")
+
+    def _continue_known_boot_prompts(self, response: str, state: str) -> tuple[str, str]:
+        """Answer only the two documented, non-configuration first-boot questions."""
+        for _ in range(4):
+            if state == "initial_config":
+                self.serial.write(b"no\r\n")
+            elif state == "autoinstall_confirm":
+                self.serial.write(b"yes\r\n")
+            else:
+                return response, state
+            response, state = self._read_until_state(timeout=60)
+        raise AppError("Switch lặp lại prompt khởi tạo; app dừng trước khi gửi lệnh cấu hình.")
 
     def _enable(self) -> None:
         self.serial.write(b"enable\r\n")

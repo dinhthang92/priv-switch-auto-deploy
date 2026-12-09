@@ -357,6 +357,8 @@ BACKEND_EN = (
     ("Không phát hiện cổng serial.", "No serial port detected."),
     ("Không mở được cổng console", "Could not open console port"),
     ("Hết thời gian chờ phản hồi console;", "Timed out waiting for console response;"),
+    ("Hết thời gian chờ phản hồi console; đã nhận dữ liệu nhưng không khớp prompt được hỗ trợ. App không hiển thị nội dung thô để tránh lộ thông tin console. Kiểm tra baud rate/trạng thái switch.", "Timed out waiting for the console. Data arrived, but did not match a supported prompt. Raw console text is hidden to protect sensitive information. Check the baud rate and switch state."),
+    ("Hết thời gian chờ phản hồi console; không nhận được byte nào từ cổng đã chọn. Kiểm tra cáp, cổng USB console, baud rate và trạng thái switch.", "Timed out waiting for the console. No bytes arrived from the selected port. Check the cable, USB console port, baud rate, and switch state."),
     ("Switch báo lỗi CLI khi chạy lệnh:", "The switch returned a CLI error for command:"),
     ("Không đọc được PID đầy đủ", "Could not read the full PID"),
     ("PID thực tế ", "Detected PID "),

@@ -232,6 +232,55 @@ Po1 1000-1002,1200
 
 
 class SerialConsoleTests(unittest.TestCase):
+    def test_normalizes_ansi_and_carriage_return_around_console_prompts(self):
+        class FakeSerial:
+            def __init__(self, data):
+                self.data = bytearray(data)
+
+            @property
+            def in_waiting(self):
+                return len(self.data)
+
+            def read(self, count):
+                result = self.data[:count]
+                del self.data[:count]
+                return bytes(result)
+
+        for raw, expected in (
+            (b"\x1b[?25lWould you like to enter the initial configuration dialog? [yes/no]: \x1b[0m", "initial_config"),
+            (b"\r\nSwitch#\x1b[0m", "prompt"),
+            (b"Enter enable secret:\r", "setup_enable_secret"),
+        ):
+            console = object.__new__(app.SerialConsole)
+            console.serial = FakeSerial(raw)
+            _, state = console._read_until_state(timeout=1)
+            self.assertEqual(expected, state)
+
+    def test_console_timeout_distinguishes_no_bytes_from_unrecognized_text(self):
+        class FakeSerial:
+            def __init__(self, data=b""):
+                self.data = bytearray(data)
+
+            @property
+            def in_waiting(self):
+                return len(self.data)
+
+            def read(self, count):
+                result = self.data[:count]
+                del self.data[:count]
+                return bytes(result)
+
+        silent = object.__new__(app.SerialConsole)
+        silent.serial = FakeSerial()
+        with self.assertRaisesRegex(app.AppError, "không nhận được byte nào"):
+            silent._read_until_state(timeout=0.01)
+
+        noisy = object.__new__(app.SerialConsole)
+        noisy.serial = FakeSerial(b"unrecognized boot output")
+        with self.assertRaisesRegex(app.AppError, "đã nhận dữ liệu") as raised:
+            noisy._read_until_state(timeout=0.01)
+        self.assertNotIn("unrecognized boot output", str(raised.exception))
+
     def test_identifies_initial_configuration_dialog(self):
         class FakeSerial:
             def __init__(self):
@@ -272,8 +321,8 @@ class SerialConsoleTests(unittest.TestCase):
 
     def test_identifies_autoinstall_confirmation_prompt(self):
         class FakeSerial:
-            def __init__(self):
-                self.data = bytearray(b"Would you like to terminate autoinstall? [yes]: ")
+            def __init__(self, prompt):
+                self.data = bytearray(prompt.encode())
 
             @property
             def in_waiting(self):
@@ -284,10 +333,14 @@ class SerialConsoleTests(unittest.TestCase):
                 del self.data[:count]
                 return bytes(result)
 
-        console = object.__new__(app.SerialConsole)
-        console.serial = FakeSerial()
-        _, state = console._read_until_state(timeout=1)
-        self.assertEqual("autoinstall_confirm", state)
+        for prompt in (
+            "Would you like to terminate autoinstall? [yes]: ",
+            "Would you like to terminate autoinstall? [yes/no]: ",
+        ):
+            console = object.__new__(app.SerialConsole)
+            console.serial = FakeSerial(prompt)
+            _, state = console._read_until_state(timeout=1)
+            self.assertEqual("autoinstall_confirm", state)
 
     def test_identifies_rsa_modulus_prompt(self):
         class FakeSerial:
@@ -459,6 +512,33 @@ class SerialConsoleTests(unittest.TestCase):
         console.connect_and_enable()
         self.assertEqual(
             [b"\r\n", b"AcceptedSecret1!\r\n", b"AcceptedSecret1!\r\n", b"yes\r\n"],
+            console.serial.writes,
+        )
+
+    def test_first_boot_handles_setup_dialog_and_autoinstall_after_secret(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.input_provider = Mock(side_effect=["TestSecret123", "TestSecret123"])
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Enter enable secret:", "setup_enable_secret"),
+            ("Confirm enable secret:", "setup_enable_secret_confirm"),
+            ("Would you like to enter the initial configuration dialog? [yes/no]:", "initial_config"),
+            ("Would you like to terminate autoinstall? [yes]:", "autoinstall_confirm"),
+            ("Switch#", "prompt"),
+        ])
+
+        console.connect_and_enable()
+
+        self.assertEqual(
+            [b"\r\n", b"TestSecret123\r\n", b"TestSecret123\r\n", b"no\r\n", b"yes\r\n"],
             console.serial.writes,
         )
 
