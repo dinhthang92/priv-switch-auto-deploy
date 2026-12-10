@@ -23,7 +23,7 @@ Dùng luồng này khi `C9300L-24P` đang chạy độc lập, trước khi ghé
 6. Sau khi đã xem kết quả lưu, bấm **Reload & kiểm tra lại**, xác nhận switch serial đúng trong hộp thoại và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
 7. Xem báo cáo post-reload. Nếu OOB đã nhận DHCP và host key của switch đã được HYA xác minh trong `known_hosts` trên máy vendor, bấm **Kiểm tra đăng nhập SSH OOB** để thử đăng nhập thật.
 
-Luồng member đầu chưa cấu hình uplink stack hoặc IP `Vlan1000`. Ghép member thứ hai và hoàn thành cấu hình access stack theo inventory trước khi bàn giao cụm.
+P1 tạo `Port-channel1` dạng trunk theo VLAN trong inventory và thêm `Gi1/0/24` bằng LACP active. Sau khi ghép member thứ hai, P2 kiểm tra uplink P1, thêm `Gi2/0/24` vào cùng nhóm và áp cấu hình mẫu gồm IP `Vlan1000`.
 
 ### 3. Cấu hình access stack hai member
 
@@ -79,7 +79,7 @@ Use this workflow while the `C9300L-24P` is standalone, before adding the second
 6. After reviewing the saved result, click **Reload & recheck member**, confirm the switch serial in the dialog, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
 7. Review the post-reload report. If OOB received DHCP and HYA verified the switch host key in the vendor computer’s `known_hosts`, click **Test OOB SSH login** to test a real login.
 
-The first-member workflow does not configure stack uplinks or the `Vlan1000` IP. Add the second member and complete the access-stack configuration from inventory before handover.
+Phase 1 creates `Port-channel1` as a trunk for the inventory VLANs and adds `Gi1/0/24` with LACP active. After the second member joins, Phase 2 checks the first uplink, adds `Gi2/0/24` to the group, and applies the access template including the `Vlan1000` IP.
 
 ### 3. Configure a two-member access stack
 

@@ -260,6 +260,9 @@ class PlanTests(unittest.TestCase):
         self.assertIn("no ip routing", plan)
         self.assertFalse(any(command.startswith(("aaa ", "radius ", "tacacs ")) for command in plan))
         self.assertNotIn("write memory", plan)
+        self.assertIn("interface Gi2/0/24", plan)
+        self.assertNotIn("interface Gi1/0/24", plan)
+        self.assertNotIn("interface Port-channel1", plan)
 
     def test_trunk_vlan_parser_handles_ranges_and_rejects_invalid_output(self):
         output = """Port Vlans allowed on trunk
@@ -302,6 +305,9 @@ Po1 1000-1002,1200
         self.assertEqual("configure terminal", plan[1])
         self.assertIn("switch 1 priority 15", plan[0])
         self.assertIn("line console 0", plan)
+        self.assertIn("interface Gi1/0/24", plan)
+        self.assertIn("interface Port-channel1", plan)
+        self.assertNotIn("interface Gi2/0/24", plan)
         self.assertIn("login local", plan)
         self.assertIn("crypto key generate rsa", plan)
         self.assertIn("Nếu hỏi modulus, app nhập 2048; nếu hỏi thay key, app trả lời no.", plan)
@@ -1239,6 +1245,7 @@ class AccessApplyTests(unittest.TestCase):
             "approved_vlans": [1000],
         }
         outputs = {
+            **FIRST_UPLINK_OUTPUTS,
             "show ip ssh": "SSH Enabled - version 2.0",
             "show switch": "*1 Active 0000.0000.0001 5 V02 Ready\n 2 Standby 0000.0000.0002 1 V02 Ready",
             "show etherchannel summary": "1 Po1(SU) LACP Gi1/0/24(P) Gi2/0/24(P)",
@@ -1294,6 +1301,14 @@ class AccessApplyTests(unittest.TestCase):
         self.assertEqual("write memory", FakeConsole.commands[-1])
 
 
+FIRST_UPLINK_OUTPUTS = {
+    "show running-config | section ^interface Port-channel1$":
+        "interface Port-channel1\n switchport mode trunk\n switchport trunk allowed vlan 1000",
+    "show running-config | section ^interface GigabitEthernet1/0/24$":
+        "interface GigabitEthernet1/0/24\n switchport mode trunk\n switchport trunk allowed vlan 1000"
+        "\n channel-group 1 mode active",
+}
+
 class AccessMemberPreconfigTests(unittest.TestCase):
     def _key(self):
         def ssh_string(value):
@@ -1344,7 +1359,7 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     return f"username hya-admin\n key-string {key_data}"
                 if command == "show running-config interface GigabitEthernet0/0":
                     return "interface GigabitEthernet0/0\n vrf forwarding Mgmt-vrf\n ip address dhcp"
-                return "OK"
+                return FIRST_UPLINK_OUTPUTS.get(command, "OK")
 
             def close(self):
                 pass
@@ -1441,7 +1456,7 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     return f"username {username}\n key-hash ssh-ed25519 {fingerprint}"
                 if command == "show running-config interface GigabitEthernet0/0":
                     return "interface GigabitEthernet0/0\n vrf forwarding Mgmt-vrf\n ip address dhcp"
-                return "OK"
+                return FIRST_UPLINK_OUTPUTS.get(command, "OK")
 
             def close(self):
                 pass

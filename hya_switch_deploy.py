@@ -403,6 +403,23 @@ def resolved_sv_interfaces(cluster: dict[str, Any], facts: DeviceFacts) -> tuple
     return results[0], results[1], results[2]
 
 
+def access_first_uplink_plan(cluster: dict[str, Any]) -> list[str]:
+    vlan_list = ",".join(str(v) for v in sorted(set(cluster.get("approved_vlans", [1000]))))
+    return [
+        "interface Port-channel1",
+        "switchport mode trunk",
+        f"switchport trunk allowed vlan {vlan_list}",
+        "no shutdown",
+        "exit",
+        "interface Gi1/0/24",
+        "switchport mode trunk",
+        f"switchport trunk allowed vlan {vlan_list}",
+        "channel-group 1 mode active",
+        "no shutdown",
+        "exit",
+    ]
+
+
 def access_config_plan(cluster: dict[str, Any]) -> list[str]:
     vlans = sorted(set(cluster.get("approved_vlans", [1000])))
     vlan_list = ",".join(str(v) for v in vlans)
@@ -420,32 +437,12 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
         f"ip address {ip} 255.255.255.0",
         "no shutdown",
         "exit",
-        "interface GigabitEthernet0/0",
-        "vrf forwarding Mgmt-vrf",
-        "ip address dhcp",
-        "no shutdown",
-        "exit",
-        "ip ssh version 2",
-        "line vty 0 15",
-        "login local",
-        "transport input ssh",
-        "exit",
-        "interface Gi1/0/24",
-        "switchport mode trunk",
-        f"switchport trunk allowed vlan {vlan_list}",
-        "channel-group 1 mode active",
-        "no shutdown",
-        "exit",
         "interface Gi2/0/24",
         "switchport mode trunk",
         f"switchport trunk allowed vlan {vlan_list}",
         "channel-group 1 mode active",
         "no shutdown",
         "exit",
-        "interface Port-channel1",
-        "switchport mode trunk",
-        f"switchport trunk allowed vlan {vlan_list}",
-        "no shutdown",
         "end",
     ]
 
@@ -636,6 +633,7 @@ def access_member_preconfig_plan(
         "ip address dhcp",
         "no shutdown",
         "exit",
+        *access_first_uplink_plan(cluster),
         "end",
         "write memory (after read-back checks)",
     ]
@@ -685,8 +683,12 @@ def parse_trunk_allowed_vlans(output: str, port_channel: str = "Po1") -> set[int
     row = re.search(rf"(?im)^\s*{re.escape(port_channel)}\s+([0-9,-]+)\s*$", section)
     if not row:
         return None
+    return parse_vlan_ranges(row.group(1))
+
+
+def parse_vlan_ranges(vlans: str) -> set[int] | None:
     result: set[int] = set()
-    for item in row.group(1).split(","):
+    for item in vlans.split(","):
         if not item:
             return None
         if "-" in item:
@@ -1536,6 +1538,21 @@ def run_preflight(
         console.close()
 
 
+def check_access_first_uplink(console: SerialConsole, cluster: dict[str, Any]) -> list[str]:
+    vlans = set(cluster.get("approved_vlans", [1000]))
+    failures = []
+    for interface, membership in (("Port-channel1", None), ("GigabitEthernet1/0/24", "channel-group 1 mode active")):
+        output = console.command(f"show running-config | section ^interface {interface}$")
+        lines = {line.strip() for line in output.splitlines()}
+        expected = {f"interface {interface}", "switchport mode trunk"}
+        allowed = re.search(r"(?m)^[ \t]+switchport trunk allowed vlan ([0-9,-]+)[ \t]*$", output)
+        if membership:
+            expected.add(membership)
+        if not expected <= lines or "shutdown" in lines or not allowed or parse_vlan_ranges(allowed[1]) != vlans:
+            failures.append(interface)
+    return failures
+
+
 def check_access_member_config(
     console: SerialConsole, username: str, key_spec: dict[str, str], steps: list[str],
 ) -> list[str]:
@@ -1693,6 +1710,7 @@ def preconfigure_access_member(
             ("ip address dhcp", "Nhận IP DHCP cho OOB", False),
             ("no shutdown", "Bật cổng OOB", False),
             ("exit", "Thoát cấu hình OOB", False),
+            *((command, command, False) for command in access_first_uplink_plan(cluster)),
             ("end", "Kết thúc cấu hình", False),
         ])
 
@@ -1708,6 +1726,8 @@ def preconfigure_access_member(
             safe_steps.append(label)
 
         failed_checks = check_access_member_config(console, username, key_spec, safe_steps)
+        failed_checks.extend(check_access_first_uplink(console, cluster))
+        safe_steps.append("Đọc lại cấu hình Po1 và Gi1/0/24")
         if failed_checks:
             report = save_report(
                 cluster, port, current, ["Read-back chưa xác nhận: " + ", ".join(failed_checks)],
@@ -1843,6 +1863,9 @@ def apply_access(
         errors = validate_device(cluster, current)
         if errors:
             raise AppError("Thiết bị thay đổi hoặc không còn khớp preflight:\n- " + "\n- ".join(errors))
+        missing_phase_one = check_access_first_uplink(console, cluster)
+        if missing_phase_one:
+            raise AppError("P1 chưa cấu hình đúng uplink: " + ", ".join(missing_phase_one))
         for command in plan:
             try:
                 console.command(command)
