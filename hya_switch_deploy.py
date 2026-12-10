@@ -406,6 +406,9 @@ def resolved_sv_interfaces(cluster: dict[str, Any], facts: DeviceFacts) -> tuple
 def access_first_uplink_plan(cluster: dict[str, Any]) -> list[str]:
     vlan_list = ",".join(str(v) for v in sorted(set(cluster.get("approved_vlans", [1000]))))
     return [
+        "vtp mode off",
+        "vlan 1000",
+        "exit",
         "interface Port-channel1",
         "switchport mode trunk",
         f"switchport trunk allowed vlan {vlan_list}",
@@ -428,11 +431,8 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
         "configure terminal",
         "no ip routing",
         "ip default-gateway 10.17.196.1",
-        "vtp mode off",
         "spanning-tree mode rapid-pvst",
         "port-channel load-balance src-dst-ip",
-        "vlan 1000",
-        "exit",
         "interface Vlan1000",
         f"ip address {ip} 255.255.255.0",
         "no shutdown",
@@ -1538,9 +1538,16 @@ def run_preflight(
         console.close()
 
 
+VTP_OFF_RE = r"(?im)^VTP Operating Mode[ \t]*:[ \t]*Off[ \t]*$"
+
+
 def check_access_first_uplink(console: SerialConsole, cluster: dict[str, Any]) -> list[str]:
     vlans = set(cluster.get("approved_vlans", [1000]))
     failures = []
+    if not re.search(VTP_OFF_RE, console.command("show vtp status")):
+        failures.append("VTP mode off")
+    if not re.search(r"(?im)^[ \t]*1000[ \t]+.+?[ \t]+active(?:[ \t]|$)", console.command("show vlan id 1000")):
+        failures.append("VLAN 1000 active")
     for interface, membership in (("Port-channel1", None), ("GigabitEthernet1/0/24", "channel-group 1 mode active")):
         output = console.command(f"show running-config | section ^interface {interface}$")
         lines = {line.strip() for line in output.splitlines()}
@@ -1727,7 +1734,7 @@ def preconfigure_access_member(
 
         failed_checks = check_access_member_config(console, username, key_spec, safe_steps)
         failed_checks.extend(check_access_first_uplink(console, cluster))
-        safe_steps.append("Đọc lại cấu hình Po1 và Gi1/0/24")
+        safe_steps.append("Đọc lại VTP, VLAN 1000, Po1 và Gi1/0/24")
         if failed_checks:
             report = save_report(
                 cluster, port, current, ["Read-back chưa xác nhận: " + ", ".join(failed_checks)],
@@ -1881,7 +1888,7 @@ def apply_access(
             ("show switch", r"(?ms)(?=.*^\s*\*?\s*1\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)(?=.*^\s*\*?\s*2\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)"),
             ("show etherchannel summary", r"(?m)^\s*1\s+Po1\(SU\)\s+.*\bGi1/0/24\(P\).*\bGi2/0/24\(P\)"),
             ("show etherchannel load-balance", r"(?i)src-dst-ip"),
-            ("show vtp status", r"(?im)^VTP Operating Mode[ \t]*:[ \t]*Off[ \t]*$"),
+            ("show vtp status", VTP_OFF_RE),
             ("show spanning-tree summary", r"(?im)^Switch is in rapid-pvst mode[ \t]*$"),
             ("show ip interface brief", r"(?im)^\s*Vlan1000\s+" + re.escape(cluster["vlan1000_ip"]) + r"\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show running-config | include ^ip default-gateway", r"(?m)^ip default-gateway 10\.17\.196\.1\s*$"),

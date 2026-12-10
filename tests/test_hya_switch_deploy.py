@@ -256,7 +256,8 @@ class PlanTests(unittest.TestCase):
         self.assertIn("switchport trunk allowed vlan 1000,1200", plan)
         self.assertIn("port-channel load-balance src-dst-ip", plan)
         self.assertIn("spanning-tree mode rapid-pvst", plan)
-        self.assertIn("vtp mode off", plan)
+        self.assertNotIn("vtp mode off", plan)
+        self.assertNotIn("vlan 1000", plan)
         self.assertIn("no ip routing", plan)
         self.assertFalse(any(command.startswith(("aaa ", "radius ", "tacacs ")) for command in plan))
         self.assertNotIn("write memory", plan)
@@ -307,6 +308,8 @@ Po1 1000-1002,1200
         self.assertIn("line console 0", plan)
         self.assertIn("interface Gi1/0/24", plan)
         self.assertIn("interface Port-channel1", plan)
+        self.assertLess(plan.index("vtp mode off"), plan.index("vlan 1000"))
+        self.assertLess(plan.index("vlan 1000"), plan.index("interface Port-channel1"))
         self.assertNotIn("interface Gi2/0/24", plan)
         self.assertIn("login local", plan)
         self.assertIn("crypto key generate rsa", plan)
@@ -1302,6 +1305,8 @@ class AccessApplyTests(unittest.TestCase):
 
 
 FIRST_UPLINK_OUTPUTS = {
+    "show vtp status": "VTP Operating Mode                : Off",
+    "show vlan id 1000": "1000 VLAN1000                         active",
     "show running-config | section ^interface Port-channel1$":
         "interface Port-channel1\n switchport mode trunk\n switchport trunk allowed vlan 1000",
     "show running-config | section ^interface GigabitEthernet1/0/24$":
