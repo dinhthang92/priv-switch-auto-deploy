@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline console preflight and deployment helper for HYA switch clusters."""
+"""Offline console preflight and deployment helper for switch clusters."""
 
 from __future__ import annotations
 
@@ -19,11 +19,21 @@ from typing import Any, Callable
 
 
 ROOT = Path(__file__).resolve().parent
-APP_DATA_DIR = (
-    Path.home() / "Documents" / "HYA Switch Deploy"
-    if getattr(sys, "frozen", False)
-    else ROOT
-)
+APP_NAME = "Network Deploy"
+
+
+def packaged_app_data_dir(documents: Path) -> Path:
+    current = documents / APP_NAME
+    previous = documents / "HYA Switch Deploy"
+    if previous.is_dir() and not any(
+        (current / name).exists()
+        for name in ("inventory.json", "preferences.json", "deployment_state.json", "reports")
+    ):
+        return previous
+    return current
+
+
+APP_DATA_DIR = packaged_app_data_dir(Path.home() / "Documents") if getattr(sys, "frozen", False) else ROOT
 DEFAULT_INVENTORY = APP_DATA_DIR / "inventory.json"
 REPORT_DIR = APP_DATA_DIR / "reports"
 STATE_FILE = APP_DATA_DIR / "deployment_state.json"
@@ -189,7 +199,7 @@ def load_inventory(path: Path) -> list[dict[str, Any]]:
                     "số hợp lệ và luôn có VLAN 1000."
                 )
     if len(access_clusters) > 3:
-        raise AppError("Profile access hiện chỉ cấp tối đa ba IP trong dải HYA .105–.107.")
+        raise AppError("Profile access hiện chỉ cấp tối đa ba IP trong dải .105–.107.")
     for offset, cluster in enumerate(access_clusters, start=105):
         expected_ip = f"10.17.196.{offset}"
         if cluster["vlan1000_ip"] != expected_ip:
@@ -493,6 +503,8 @@ def validate_access_member_preconfig(cluster: dict[str, Any], facts: DeviceFacts
     errors: list[str] = []
     if not is_access_model(cluster.get("model")) or cluster.get("role") != "access":
         return ["Pre-config member chỉ hỗ trợ profile access C9300L."]
+    if cluster.get("enabled", True) is not True:
+        return ["Cụm chưa bật triển khai trong inventory (enabled: false)."]
     if facts.pid != cluster["model"]:
         errors.append(
             f"PID thực tế {facts.pid or 'không đọc được'} khác model {cluster['model']}."
@@ -752,7 +764,7 @@ def svl_config_plan(cluster: dict[str, Any], facts: DeviceFacts) -> list[str]:
     domain = cluster.get("sv_domain_id")
     if not isinstance(domain, int) or isinstance(domain, bool) or not 1 <= domain <= 255:
         raise AppError(
-            f"Cụm {cluster['id']} cần sv_domain_id đã được HYA duyệt (1–255) trước khi tạo plan."
+            f"Cụm {cluster['id']} cần sv_domain_id đã được dự án duyệt (1–255) trước khi tạo plan."
         )
     svl1, svl2, dad = resolved_sv_interfaces(cluster, facts)
     return [
@@ -1486,7 +1498,7 @@ def stage_svl(
         raise AppError(f"Serial {target_serial} không thuộc cặp chassis trong inventory.")
     domain = cluster.get("sv_domain_id")
     if not isinstance(domain, int) or isinstance(domain, bool) or not 1 <= domain <= 255:
-        raise AppError("Cần điền sv_domain_id đã được HYA duyệt trước khi stage.")
+        raise AppError("Cần điền sv_domain_id đã được dự án duyệt trước khi stage.")
 
     facts, errors, preflight_report = run_preflight(
         cluster, port, input_provider=input_provider, progress_callback=progress_callback
@@ -1561,7 +1573,7 @@ def stage_svl(
         save_state(state)
         staged = {serial.upper() for serial in cluster_state["staged"]}
         if {serial.upper() for serial in expected}.issubset(staged):
-            message = "Cả hai chassis đã stage. Vendor có thể reboot theo runbook HYA sau khi rà soát cáp và cấu hình hai đầu."
+            message = "Cả hai chassis đã stage. Vendor có thể reboot theo runbook của dự án sau khi rà soát cáp và cấu hình hai đầu."
         else:
             remaining = [serial for serial in expected if serial.upper() not in staged]
             message = "Chassis đã stage. Còn chờ: " + ", ".join(remaining)
@@ -1861,6 +1873,8 @@ def reload_and_verify_access_member(
     progress_callback: Callable[[str], None] | None = None,
 ) -> tuple[DeviceFacts | None, list[str], Path]:
     """Reload a saved single access member and verify local access over its console."""
+    if cluster.get("enabled", True) is not True:
+        raise AppError("Cụm chưa bật triển khai trong inventory (enabled: false).")
     expected_confirmation = f"RELOAD {serial}"
     if not is_access_model(cluster.get("model")) or confirmation != expected_confirmation:
         raise AppError("Reload bị hủy: cần đúng cụm C9300L và xác nhận RELOAD <serial>.")
@@ -1984,7 +1998,7 @@ def apply_access(
                 report = save_report(cluster, port, current, [str(exc)], "apply_failed", steps)
                 raise AppError(f"Cấu hình dừng tại bước {command!r}. Báo cáo: {report}") from exc
 
-        # Read-back checks are limited to CLI state; a real SSH login still needs the HYA account.
+        # Read-back checks are limited to CLI state; a real SSH login still needs the provisioned account.
         checks = [
             ("show ip interface brief", r"(?im)^\s*GigabitEthernet0/0\s+\S+\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show ip ssh", r"(?i)SSH Enabled\s*-\s*version 2\.0|SSH Enabled - version 2"),
@@ -2067,7 +2081,7 @@ def print_clusters(clusters: list[dict[str, Any]]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="HYA offline switch console deployment helper")
+    parser = argparse.ArgumentParser(description="Network Deploy console helper")
     parser.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY,
                         help=f"đường dẫn inventory JSON (mặc định: {DEFAULT_INVENTORY.name})")
     subparsers = parser.add_subparsers(dest="action", required=True)

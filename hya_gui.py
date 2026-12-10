@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Windowed desktop interface for the HYA switch deployment helper."""
+"""Windowed desktop interface for Network Deploy."""
 
 from __future__ import annotations
 
@@ -45,8 +45,8 @@ from hya_appearance import APPEARANCES, colors
 
 LANG = {
     "vi": {
-        "title": "HYA Switch Deploy",
-        "subtitle": "Triển khai switch Cisco qua console",
+        "title": backend.APP_NAME,
+        "subtitle": "Triển khai thiết bị mạng qua console",
         "inventory": "Tệp inventory",
         "choose_file": "Chọn file…",
         "reload": "Tải lại",
@@ -70,7 +70,7 @@ LANG = {
         "verify_svl_busy": "Đang kiểm tra cặp StackWise Virtual",
         "verify_ssh_busy": "Đang kiểm tra đăng nhập SSH OOB",
         "ssh_username_title": "Tài khoản SSH",
-        "ssh_username_prompt": "Tên tài khoản local được HYA cấp:",
+        "ssh_username_prompt": "Tên tài khoản local do quản trị viên cấp:",
         "ssh_password_prompt": "Mật khẩu SSH OOB (chỉ dùng cho lần kiểm tra này):",
         "verify_passed": "Kiểm tra đạt.",
         "verify_failed": "Kiểm tra chưa đạt:",
@@ -80,9 +80,8 @@ LANG = {
         "ready": "Sẵn sàng",
         "load_inventory": "Đã tải {count} cụm.",
         "inventory_loaded": "Đã tải inventory: {path}",
-        "demo_locked": " / Khóa",
-        "approved": "Đã duyệt",
-        "locked": "Đang khóa",
+        "approved": "Đã bật triển khai",
+        "locked": "Chưa bật triển khai",
         "vlan_detail": "IP quản trị {phase}: {ip}/24 (VLAN 1000) · gateway 10.17.196.1",
         "expected_serials": "Serial dự kiến: {serials}",
         "port_single": "Đã tự chọn adapter. Bấm Nhận diện switch để xác nhận thiết bị.",
@@ -126,7 +125,7 @@ LANG = {
         "confirm_send": "Xác nhận và gửi lệnh",
         "cancel_action": "Hủy",
         "cancelled": "Đã hủy · chưa gửi lệnh cấu hình",
-        "locked_message": "Cụm ví dụ đang bị khóa. Sửa inventory đã duyệt và bật enabled trước khi triển khai.",
+        "locked_message": "Inventory đặt enabled: false cho cụm này. Bạn vẫn có thể nhận diện và xem cấu hình. Dùng tệp inventory đã được duyệt có enabled: true cho đúng cụm để triển khai.",
         "need_preflight_apply": "Chạy nhận diện thành công trước khi áp cấu hình.",
         "busy_apply": "Đang chạy P2 cho access stack",
         "busy_preconfig": "Đang pre-config member C9300L",
@@ -149,7 +148,7 @@ LANG = {
         "reload_member_done": "Kết quả sau reload: {report}",
         "status_reload_member_done": "Reload xong · xem báo cáo và kiểm tra SSH OOB",
         "apply_done": "Hoàn tất bước apply. Báo cáo: {report}",
-        "status_apply_done": "Đã hoàn tất cấu hình · xem báo cáo và xác nhận SSH từ mạng HYA",
+        "status_apply_done": "Đã hoàn tất cấu hình · xem báo cáo và xác nhận SSH từ mạng quản trị",
         "status_apply_needs_review": "Đã gửi cấu hình · read-back chưa đạt, cần kiểm tra báo cáo",
         "status_verify_failed": "Nghiệm thu chưa đạt · xử lý các điều kiện trong báo cáo",
         "serial_prompt_title": "Chọn chassis",
@@ -173,8 +172,8 @@ LANG = {
         "appearance": "Giao diện",
     },
     "en": {
-        "title": "HYA Switch Deploy",
-        "subtitle": "Cisco switch provisioning over console",
+        "title": backend.APP_NAME,
+        "subtitle": "Network device provisioning over console",
         "inventory": "Inventory file",
         "choose_file": "Choose file…",
         "reload": "Reload",
@@ -198,7 +197,7 @@ LANG = {
         "verify_svl_busy": "Checking StackWise Virtual pair",
         "verify_ssh_busy": "Testing OOB SSH login",
         "ssh_username_title": "SSH account",
-        "ssh_username_prompt": "HYA-issued local username:",
+        "ssh_username_prompt": "Administrator-issued local username:",
         "ssh_password_prompt": "OOB SSH password (used for this check only):",
         "verify_passed": "Verification passed.",
         "verify_failed": "Verification needs attention:",
@@ -208,9 +207,8 @@ LANG = {
         "ready": "Ready",
         "load_inventory": "Loaded {count} clusters.",
         "inventory_loaded": "Loaded inventory: {path}",
-        "demo_locked": " / Locked",
-        "approved": "Approved",
-        "locked": "Locked",
+        "approved": "Deployment enabled",
+        "locked": "Deployment disabled",
         "vlan_detail": "{phase} management IP: {ip}/24 (VLAN 1000) · gateway 10.17.196.1",
         "expected_serials": "Expected serials: {serials}",
         "port_single": "Adapter selected automatically. Use Identify switch to confirm the device.",
@@ -254,7 +252,7 @@ LANG = {
         "confirm_send": "Confirm and send",
         "cancel_action": "Cancel",
         "cancelled": "Cancelled · no configuration commands sent",
-        "locked_message": "This sample cluster is locked. Update the approved inventory and set enabled before deployment.",
+        "locked_message": "The inventory sets enabled: false for this cluster. You can still identify devices and review the plan. To deploy, load the approved inventory with enabled: true for this cluster.",
         "need_preflight_apply": "Run a successful identification before applying configuration.",
         "busy_apply": "Running Phase 2 on the access stack",
         "busy_preconfig": "Pre-configuring the C9300L member",
@@ -277,7 +275,7 @@ LANG = {
         "reload_member_done": "Post-reload result: {report}",
         "status_reload_member_done": "Reload complete · review the report and verify OOB SSH",
         "apply_done": "Apply step complete. Report: {report}",
-        "status_apply_done": "Configuration complete · review the report and confirm SSH from the HYA network",
+        "status_apply_done": "Configuration complete · review the report and confirm SSH from the management network",
         "status_apply_needs_review": "Configuration sent · read-back failed; review the report",
         "status_verify_failed": "Verification failed · resolve the items in the report",
         "serial_prompt_title": "Choose chassis",
@@ -409,7 +407,7 @@ BACKEND_EN = (
     ("id chỉ được gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.", "id may contain only letters, numbers, dots, underscores, or hyphens."),
     ("Cụm ", "Cluster "),
     ("Khai báo đúng hai serial chassis", "Add exactly two chassis serials"),
-    ("Cần điền sv_domain_id đã được HYA duyệt", "Enter the HYA-approved sv_domain_id"),
+    ("Cần điền sv_domain_id đã được dự án duyệt", "Enter the project-approved sv_domain_id"),
     ("Không áp cấu hình vì preflight không đạt:", "Configuration blocked because preflight failed:"),
     ("Không stage vì preflight không đạt:", "SVL staging blocked because preflight failed:"),
     ("Không tạo plan vì preflight không đạt:", "Could not create the plan because preflight failed:"),
@@ -432,7 +430,7 @@ BACKEND_EN = (
     (" (vai trò ", " (profile role "),
     ("vlan1000_ip phải thuộc dải đã duyệt", "vlan1000_ip must be in the approved range"),
     ("approved_vlans phải là danh sách VLAN số hợp lệ và luôn có VLAN 1000.", "approved_vlans must be a list of valid VLAN numbers and include VLAN 1000."),
-    ("Profile access hiện chỉ cấp tối đa ba IP trong dải HYA .105–.107.", "The access profile currently supports only HYA addresses .105–.107."),
+    ("Profile access hiện chỉ cấp tối đa ba IP trong dải .105–.107.", "The access profile currently supports only addresses .105–.107."),
     ("Thứ tự inventory yêu cầu access #", "Inventory order requires access #"),
     (" dùng ", " to use "),
     (" đang dùng ", " is using "),
@@ -619,7 +617,8 @@ class AccessMemberSetupDialog(QDialog):
         form = QFormLayout()
         self.username = QLineEdit()
         self.username.setPlaceholderText("e.g. hya-admin")
-        self.domain = QLineEdit("hya.local")
+        self.domain = QLineEdit()
+        self.domain.setPlaceholderText("example.net")
         self.public_key = QPlainTextEdit()
         self.public_key.setPlaceholderText("ssh-ed25519 AAAA... | ssh-ed25519 <32-character hash>")
         self.public_key.setMaximumHeight(105)
@@ -655,7 +654,6 @@ class MainWindow(QMainWindow):
         self.appearance = appearance if isinstance(appearance, str) and appearance in APPEARANCES else "rack"
         self.status_text = ""
         self.inventory_file = backend.DEFAULT_INVENTORY
-        self.setWindowTitle("HYA | Switch Deploy")
         self.resize(1120, 800)
         self.setMinimumSize(900, 650)
         self.thread_pool = QThreadPool.globalInstance()
@@ -715,7 +713,7 @@ class MainWindow(QMainWindow):
             "Chưa có IP DHCP để kiểm tra SSH OOB.": "No DHCP address is available for the OOB SSH check.",
             "Đăng nhập SSH OOB thành công; thông tin xác thực không được lưu.": "OOB SSH login succeeded; credentials were not stored.",
             "Cấu hình và kiểm tra CLI đã đạt. Tiếp tục kiểm tra đăng nhập SSH OOB.": "Configuration and CLI checks passed. Continue by testing OOB SSH login.",
-            "Cả hai chassis đã stage. Vendor có thể reboot theo runbook HYA sau khi rà soát cáp và cấu hình hai đầu.": "Both chassis are staged. The vendor can reboot using the HYA runbook after checking cabling and both configurations.",
+            "Cả hai chassis đã stage. Vendor có thể reboot theo runbook của dự án sau khi rà soát cáp và cấu hình hai đầu.": "Both chassis are staged. The vendor can reboot using the project runbook after checking cabling and both configurations.",
         }
         if message in exact:
             return exact[message]
@@ -774,7 +772,7 @@ class MainWindow(QMainWindow):
             ("Đã stage chassis. Còn chờ:", "Chassis staged. Waiting for:"),
             ("Chassis đã stage. Còn chờ:", "Chassis staged. Waiting for:"),
             ("Cả hai chassis đã stage.", "Both chassis are staged."),
-            ("Vendor có thể reboot theo runbook HYA", "The vendor can reboot according to the HYA runbook"),
+            ("Vendor có thể reboot theo runbook của dự án", "The vendor can reboot according to the project runbook"),
         ]
         result = message
         for source, target in replacements:
@@ -852,7 +850,7 @@ class MainWindow(QMainWindow):
             role = self.t(role_key) if role_key else cluster["role"]
             label = f"{cluster['name']}\n{role} / {cluster['model']}"
             self.cluster_list.addItem(label)
-            tooltip = label if enabled else label + self.t("demo_locked")
+            tooltip = label if enabled else f"{label}\n{self.t('locked_message')}"
             self.cluster_list.item(self.cluster_list.count() - 1).setToolTip(tooltip)
         if self.clusters:
             self.cluster_list.setCurrentRow(min(max(row, 0), len(self.clusters) - 1))
@@ -877,6 +875,7 @@ class MainWindow(QMainWindow):
         self.cluster_details.setText("\n".join(details))
         enabled = cluster.get("enabled", True) is True
         self.cluster_state.setText(self.t("approved") if enabled else self.t("locked"))
+        self.cluster_state.setToolTip("" if enabled else self.t("locked_message"))
         self.cluster_state.setProperty("approved", enabled)
         self.cluster_state.style().unpolish(self.cluster_state)
         self.cluster_state.style().polish(self.cluster_state)
@@ -916,7 +915,7 @@ class MainWindow(QMainWindow):
         header.addWidget(faceplate, 0, Qt.AlignmentFlag.AlignVCenter)
         title_stack = QVBoxLayout()
         title_stack.setSpacing(1)
-        title = QLabel("HYA Switch Deploy")
+        title = QLabel(backend.APP_NAME)
         title.setObjectName("appTitle")
         self.subtitle_label = QLabel()
         self.subtitle_label.setObjectName("mastheadText")
@@ -1382,25 +1381,24 @@ class MainWindow(QMainWindow):
             saved_member and backend.is_access_model(saved_member.get("model")) and saved_member.get("serial")
         )
         self.reload_member_button.setVisible(bool(is_access and has_saved_member))
-        for button in (self.preflight_button, self.plan_button, self.refresh_button, self.browse_button, self.reload_button, self.deploy_button, self.preconfig_button, self.stage_button, self.verify_svl_button, self.verify_ssh_button, self.reload_member_button):
+        for button in (self.preflight_button, self.plan_button, self.refresh_button, self.browse_button,
+                       self.reload_button, self.verify_svl_button, self.verify_ssh_button):
             button.setEnabled(not self.busy)
         cluster_enabled = bool(self.selected_cluster and self.selected_cluster.get("enabled", True) is True)
-        self.deploy_button.setEnabled(not self.busy and cluster_enabled)
-        self.stage_button.setEnabled(not self.busy and cluster_enabled)
         identified_single_access = bool(
             is_access and self.selected_cluster and self.last_facts_cluster == self.selected_cluster.get("id")
             and self.last_facts and self.last_facts.pid == self.selected_cluster.get("model")
             and len(self.last_facts.serials) == 1
         )
-        self.preconfig_button.setEnabled(not self.busy and identified_single_access)
-        self.reload_member_button.setEnabled(not self.busy and has_saved_member)
-        if self.selected_cluster and not cluster_enabled:
-            tooltip = self.t("locked_message")
-            self.deploy_button.setToolTip(tooltip)
-            self.stage_button.setToolTip(tooltip)
-        else:
-            self.deploy_button.setToolTip("")
-            self.stage_button.setToolTip("")
+        tooltip = self.t("locked_message") if self.selected_cluster and not cluster_enabled else ""
+        for button, ready in (
+            (self.deploy_button, is_access),
+            (self.stage_button, is_c9500),
+            (self.preconfig_button, identified_single_access),
+            (self.reload_member_button, has_saved_member),
+        ):
+            button.setEnabled(not self.busy and cluster_enabled and ready)
+            button.setToolTip(tooltip)
         self.cluster_list.setEnabled(not self.busy)
         self.report_button.setEnabled(bool(self.last_report and self.last_report.exists()))
 
@@ -1598,6 +1596,9 @@ class MainWindow(QMainWindow):
     def preconfigure_access_member_selected(self) -> None:
         cluster = self.selected_cluster
         facts = self.last_facts
+        if cluster and cluster.get("enabled", True) is not True:
+            self._error(self.t("locked_message"))
+            return
         if not cluster or not facts or self.last_facts_cluster != cluster.get("id"):
             self._error(self.t("preconfig_need_identify"))
             return
@@ -1677,6 +1678,9 @@ class MainWindow(QMainWindow):
     def reload_preconfigured_member(self) -> None:
         cluster = self.selected_cluster
         if not cluster or not backend.is_access_model(cluster.get("model")):
+            return
+        if cluster.get("enabled", True) is not True:
+            self._error(self.t("locked_message"))
             return
         try:
             saved = backend.load_state().get("clusters", {}).get(cluster["id"], {}).get(
@@ -1859,7 +1863,7 @@ class MainWindow(QMainWindow):
 
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("HYA Switch Deploy")
+    app.setApplicationName(backend.APP_NAME)
     window = MainWindow()
     window.show()
     return app.exec()

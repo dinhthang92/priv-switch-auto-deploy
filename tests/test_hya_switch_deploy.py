@@ -25,6 +25,19 @@ Gi1/0/1                      connected    1          a-full  a-100 10/100/1000Ba
 
 
 class InventoryTests(unittest.TestCase):
+    def test_packaged_app_uses_existing_data_under_previous_product_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            documents = Path(temp)
+            current = documents / "Network Deploy"
+            previous = documents / "HYA Switch Deploy"
+            self.assertEqual(current, app.packaged_app_data_dir(documents))
+            current.mkdir()
+            previous.mkdir()
+            (previous / "deployment_state.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(previous, app.packaged_app_data_dir(documents))
+            (current / "inventory.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(current, app.packaged_app_data_dir(documents))
+
     def test_example_inventory_is_valid(self):
         clusters = app.load_inventory(Path("inventory.example.json"))
         self.assertEqual(5, len(clusters))
@@ -86,6 +99,16 @@ class InventoryTests(unittest.TestCase):
 
 
 class RecognitionTests(unittest.TestCase):
+    def test_disabled_access_cluster_rejects_preconfig_and_reload_before_opening_console(self):
+        cluster = {"role": "access", "model": "C9300L-24P", "enabled": False}
+        facts = app.DeviceFacts("C9300L-24P", ["FOC1234ABCD"], "17.12.04", ["Gi1/0/24"])
+        with patch.object(app, "SerialConsole") as console:
+            with self.assertRaisesRegex(app.AppError, "enabled: false"):
+                app.preconfigure_access_member(cluster, facts, "/dev/demo", "vendor", "example.net", "")
+            with self.assertRaisesRegex(app.AppError, "enabled: false"):
+                app.reload_and_verify_access_member(cluster, "/dev/demo", facts.serials[0])
+        console.assert_not_called()
+
     def test_identifies_full_24t_4x_pid_and_ignores_power_supply_serial(self):
         inventory = '''NAME: "c93xxL Stack", DESCR: "Cisco Catalyst 9300L"
 PID: C9300L-24T-4X, VID: V01, SN: STACKVIRTUAL

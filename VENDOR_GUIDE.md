@@ -1,13 +1,13 @@
-# HYA Switch Deploy — Vendor Guide / Hướng dẫn vendor
+# Network Deploy — Vendor Guide / Hướng dẫn vendor
 
-[Hướng dẫn sử dụng có ảnh và mũi tên (PDF)](docs/HYA-Switch-Deploy-Huong-dan.pdf)
+[Hướng dẫn sử dụng có ảnh và mũi tên (PDF)](docs/Network-Deploy-Huong-dan.pdf)
 
 ## Tiếng Việt
 
 ### 1. Chuẩn bị
 
-1. Mở `HYA-Switch-Deploy.app` trên macOS hoặc `HYA-Switch-Deploy.exe` trên Windows. Tiếng Việt là ngôn ngữ mặc định. Ở thanh trên cùng, dùng **Ngôn ngữ** để đổi sang English và **Giao diện** để chọn bố cục phù hợp. Ví dụ, chọn **Console** để đặt nhật ký cạnh cổng console hoặc **Nghiệm thu** để đưa nút kiểm tra lên trước. App ghi nhớ hai lựa chọn cho lần mở tiếp theo.
-2. Trong mục **Tệp inventory** ở cột trái, bấm **Chọn file…** và mở inventory HYA đã duyệt. File inventory mẫu được khóa và không thể triển khai.
+1. Mở `Network-Deploy.app` trên macOS hoặc `Network-Deploy.exe` trên Windows. Tiếng Việt là ngôn ngữ mặc định. Ở thanh trên cùng, dùng **Ngôn ngữ** để đổi sang English và **Giao diện** để chọn bố cục phù hợp. Ví dụ, chọn **Console** để đặt nhật ký cạnh cổng console hoặc **Nghiệm thu** để đưa nút kiểm tra lên trước. App ghi nhớ hai lựa chọn cho lần mở tiếp theo.
+2. Trong mục **Tệp inventory** ở cột trái, bấm **Chọn file…** và mở inventory HYA đã duyệt. Inventory mẫu có `enabled: false` nên các cụm hiện **Chưa bật triển khai**. Hãy mở inventory đã duyệt có `enabled: true` cho đúng cụm.
 3. Cắm cáp USB-console rồi bấm **Quét cổng**. Nếu có nhiều cổng, chọn đúng cổng console; app tự chọn nếu chỉ có một. Đèn xanh báo app đã thấy adapter serial. Kết quả nhận diện switch xuất hiện trong **Nhật ký triển khai**.
 4. Chọn đúng cụm theo inventory rồi bấm **Nhận diện switch**. Chỉ tiếp tục khi PID, serial, IOS XE và cổng hiển thị đúng thiết bị đang cắm console. Nếu CLI đang ở `Switch>`, nhập enable secret vào ô che ký tự để app vào chế độ đọc; app cho thử tối đa ba lần và dừng trước cấu hình nếu switch từ chối.
 
@@ -45,7 +45,7 @@ P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN
 
 ### 5. Báo cáo và xử lý lỗi
 
-- Báo cáo nằm trong `Documents/HYA Switch Deploy/reports/` trên macOS hoặc thư mục dữ liệu app trên Windows. Nút **Mở báo cáo** mở thư mục báo cáo.
+- Báo cáo nằm trong `Documents/Network Deploy/reports/` trên macOS hoặc thư mục dữ liệu app trên Windows. Nút **Mở báo cáo** mở thư mục báo cáo.
 - Nếu PID/serial/interface sai, dừng và chọn lại inventory/cổng; không xác nhận plan cho thiết bị không đúng.
 - Nếu app báo thiếu cổng, optic, OOB DHCP hoặc SSH, xử lý điều kiện đó rồi chạy lại nhận diện. Báo cáo có outcome và các bước đã hoàn tất để hỗ trợ resume.
 - `write memory` lưu cấu hình; không khởi động lại switch. Chỉ dùng hành động reload sau khi rà soát serial trong hộp thoại xác nhận.
@@ -53,7 +53,7 @@ P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN
 
 ### 6. Build app offline
 
-- macOS: chạy `./build_macos.sh` trên Mac; app được tạo tại `dist/HYA-Switch-Deploy.app`.
+- macOS: chạy `./build_macos.sh` trên Mac; app được tạo tại `dist/Network-Deploy.app`.
 - Windows: chạy `build_windows.ps1` trên Windows; file `.exe` được tạo trong `dist/`.
 - Sau khi đóng gói, app không cần Internet. Cần adapter/driver USB-console phù hợp trên máy vendor.
 
@@ -63,8 +63,8 @@ P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN
 
 ### 1. Prepare
 
-1. Open `HYA-Switch-Deploy.app` on macOS or `HYA-Switch-Deploy.exe` on Windows. Vietnamese is the default. Use **Language** to select English and **Appearance** to change the layout. For example, **Console** places the log next to the console controls, and **Handover** puts the verification controls first. The app remembers both choices.
-2. In **Inventory file** on the left, click **Choose file…** and open the HYA-approved inventory. The sample inventory is locked and cannot be deployed.
+1. Open `Network-Deploy.app` on macOS or `Network-Deploy.exe` on Windows. Vietnamese is the default. Use **Language** to select English and **Appearance** to change the layout. For example, **Console** places the log next to the console controls, and **Handover** puts the verification controls first. The app remembers both choices.
+2. In **Inventory file** on the left, click **Choose file…** and open the HYA-approved inventory. Sample clusters have `enabled: false` and show **Deployment disabled**. Load approved inventory with `enabled: true` for the intended cluster.
 3. Connect the USB console cable and click **Scan ports**. Select the correct console adapter if several ports appear; the app selects it automatically when there is only one. The green light indicates serial adapter detection. The device identification results appear in the **Deployment log**.
 4. Select the inventory cluster and click **Identify switch**. Continue only when PID, serial, IOS XE, and interfaces match the device connected to the console. If the CLI is at `Switch>`, enter the enable secret in the masked field so the app can enter privileged read mode; it allows up to three attempts and stops before configuration if the switch rejects it.
 
@@ -102,7 +102,7 @@ Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a tr
 
 ### 5. Reports and troubleshooting
 
-- Reports are stored under `Documents/HYA Switch Deploy/reports/` on macOS or in the app data folder on Windows. **Open report** opens the report directory.
+- Reports are stored under `Documents/Network Deploy/reports/` on macOS or in the app data folder on Windows. **Open report** opens the report directory.
 - If PID, serial, or interface does not match, stop and select the correct inventory cluster/console port. Never confirm a plan for the wrong device.
 - If the app reports missing interfaces, optics, OOB DHCP, or SSH, resolve that condition and identify again. Reports record the outcome and completed steps to support safe resume.
 - `write memory` saves configuration; it does not reboot the switch. Use the reload action only after reviewing the switch serial in the confirmation dialog.
@@ -110,6 +110,6 @@ Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a tr
 
 ### 6. Build the offline app
 
-- macOS: run `./build_macos.sh` on a Mac; the app is created at `dist/HYA-Switch-Deploy.app`.
+- macOS: run `./build_macos.sh` on a Mac; the app is created at `dist/Network-Deploy.app`.
 - Windows: run `build_windows.ps1` on Windows; the `.exe` is created under `dist/`.
 - The packaged app does not need Internet access. Vendor computers need a compatible USB-console adapter and driver.

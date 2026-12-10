@@ -1,8 +1,8 @@
-# HYA — Đặc tả app triển khai switch theo model
+# Network Deploy — Đặc tả app triển khai switch theo model
 
 ## Bản app hiện có
 
-[Mở hướng dẫn thao tác có ảnh và mũi tên (PDF)](docs/HYA-Switch-Deploy-Huong-dan.pdf).
+[Mở hướng dẫn thao tác có ảnh và mũi tên (PDF)](docs/Network-Deploy-Huong-dan.pdf).
 
 Repo có app desktop mở cửa sổ trong `hya_gui.py` và backend triển khai trong `hya_switch_deploy.py`. Giao diện hỗ trợ Tiếng Việt và English, mặc định Tiếng Việt; lựa chọn ngôn ngữ được lưu trên máy. Cửa sổ cho chọn inventory/cụm, quét cổng console, nhận diện PID/serial/IOS XE/interface, xem trước lệnh và xác nhận trước khi áp. Với C9300L, app có luồng pre-config riêng cho member đầu tiên trước khi ghép stack; tạo user local, SSHv2, public key, login local cho VTY/console, priority 15 và OOB DHCP. App có thể lưu cấu hình sau read-back rồi reload riêng và đọc lại sau boot. Luồng access stack hai member áp VLAN/SVI/Port-channel; C9500 stage SVL/DAD từng chassis, nghiệm thu cặp sau reboot. Báo cáo JSON không chứa mật khẩu, password hash hoặc public key.
 
@@ -23,7 +23,7 @@ Trước pilot C9500, điền các danh sách `approved_transceivers` cho từng
 python hya_gui.py
 ```
 
-Khi mở app lần đầu, inventory ví dụ được chép vào `Documents/HYA Switch Deploy/inventory.json` và các cụm mẫu bị khóa. Bản đã đóng gói đọc file này; chọn **Tải lại** sau khi sửa hoặc chọn inventory khác bằng nút **Chọn file**. Chọn cụm, quét/chọn cổng console, bấm nhận diện và xác nhận PID/serial trước khi pre-config. Nếu console đang ở initial configuration dialog, app tự trả lời `no`; nếu IOS XE yêu cầu enable secret đầu tiên, app mở hai ô nhập che ký tự, cho nhập lại tối đa ba lần nếu hai giá trị không trùng hoặc switch hỏi lại. Nếu lần chạy trước dừng khi IOS XE đang ở prompt `Confirm enable secret`, app xin nhập lại secret một lần trong ô che ký tự để tiếp tục từ đúng bước đang chờ. Với Catalyst 9300 IOS XE 17.7+, secret cần 10–32 ký tự gồm chữ hoa, chữ thường và chữ số, không chứa từ `cisco`. App xử lý `Press RETURN to get started`, initial configuration và prompt kết thúc autoinstall trước khi đọc CLI. Nếu CLI đang ở `Switch>`, app hỏi enable secret trong ô che ký tự và cho thử tối đa ba lần; nếu switch từ chối cả ba, app dừng mà không gửi lệnh cấu hình. Secret không được lưu trong inventory, log hoặc báo cáo.
+Khi mở app lần đầu, inventory ví dụ được chép vào `Documents/Network Deploy/inventory.json` và các cụm mẫu hiện **Chưa bật triển khai** vì có `enabled: false`. Bản nâng cấp tiếp tục đọc thư mục dữ liệu cũ nếu thư mục mới chưa có dữ liệu. Bản đã đóng gói đọc file này; chọn **Tải lại** sau khi sửa hoặc chọn inventory khác bằng nút **Chọn file**. Chọn cụm, quét/chọn cổng console, bấm nhận diện và xác nhận PID/serial trước khi pre-config. Nếu console đang ở initial configuration dialog, app tự trả lời `no`; nếu IOS XE yêu cầu enable secret đầu tiên, app mở hai ô nhập che ký tự, cho nhập lại tối đa ba lần nếu hai giá trị không trùng hoặc switch hỏi lại. Nếu lần chạy trước dừng khi IOS XE đang ở prompt `Confirm enable secret`, app xin nhập lại secret một lần trong ô che ký tự để tiếp tục từ đúng bước đang chờ. Với Catalyst 9300 IOS XE 17.7+, secret cần 10–32 ký tự gồm chữ hoa, chữ thường và chữ số, không chứa từ `cisco`. App xử lý `Press RETURN to get started`, initial configuration và prompt kết thúc autoinstall trước khi đọc CLI. Nếu CLI đang ở `Switch>`, app hỏi enable secret trong ô che ký tự và cho thử tối đa ba lần; nếu switch từ chối cả ba, app dừng mà không gửi lệnh cấu hình. Secret không được lưu trong inventory, log hoặc báo cáo.
 
 Với member C9300L đầu tiên, nút **P1 · Chuẩn bị member đầu** chỉ bật khi app nhận diện đúng một chassis thuộc profile Access và PID khớp inventory. Điền username gắn với key, domain SSH đã được HYA phê duyệt và một dòng OpenSSH `.pub` hoặc Cisco key-hash dạng `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; fingerprint trần không đủ vì thiếu loại key. App hiển thị lệnh đã che key/secret; lệnh `switch 1 priority 15` chạy ở privileged EXEC (`Switch#`) trước khi vào `configure terminal`, rồi tiếp tục bằng nút **Xác nhận và gửi lệnh** và nhập mật khẩu user hai lần trong ô bảo mật. App đọc lại từng mục rồi mới `write memory`. Cấu hình được đánh dấu theo serial để nút **Khởi động lại và kiểm tra** có thể chạy riêng; thao tác reload có hộp thoại xác nhận riêng, chờ thiết bị khởi động, đăng nhập lại qua console và xác nhận user/SSH/priority. `write memory` chỉ lưu running-config thành startup-config; chỉ nút reload mới khởi động lại switch.
 
@@ -33,7 +33,7 @@ Với member C9300L đầu tiên, nút **P1 · Chuẩn bị member đầu** ch�
 
 ### Đóng gói
 
-`build_macos.sh` tạo cửa sổ app `dist/HYA-Switch-Deploy.app` cho kiến trúc macOS đang chạy; `build_windows.ps1` tạo cửa sổ app `.exe` khi chạy trên Windows. Mỗi nền tảng cần build trên chính nền tảng đó. Sau khi build, app không cần kết nối mạng; console USB vẫn cần driver phù hợp trên máy vendor.
+`build_macos.sh` tạo cửa sổ app `dist/Network-Deploy.app` cho kiến trúc macOS đang chạy; `build_windows.ps1` tạo cửa sổ app `.exe` khi chạy trên Windows. Mỗi nền tảng cần build trên chính nền tảng đó. Sau khi build, app không cần kết nối mạng; console USB vẫn cần driver phù hợp trên máy vendor.
 
 GitHub Actions chạy test và build cả macOS/Windows khi push lên `main`; file app được giữ dưới dạng workflow artifact trong 30 ngày.
 

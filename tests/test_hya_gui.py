@@ -30,6 +30,7 @@ class DesktopWindowTests(unittest.TestCase):
                 window.show()
                 self.qt_app.processEvents()
                 self.assertTrue(window.isVisible())
+                self.assertEqual("Network Deploy", window.windowTitle())
                 self.assertEqual("vi", window.locale)
                 self.assertEqual("Nhận diện switch", window.preflight_button.text())
                 self.assertEqual("Kiểm tra đăng nhập SSH OOB", window.verify_ssh_button.text())
@@ -41,6 +42,15 @@ class DesktopWindowTests(unittest.TestCase):
                     "C9300L-24P", ["FOC1234ABCD"], "17.12.04", ["Gi1/0/24"]
                 )
                 window.last_facts_cluster = window.selected_cluster["id"]
+                window._update_action_visibility()
+                self.assertEqual("Chưa bật triển khai", window.cluster_state.text())
+                self.assertIn("enabled: false", window.cluster_state.toolTip())
+                self.assertFalse(window.preconfig_button.isEnabled())
+                self.assertFalse(window.deploy_button.isEnabled())
+                self.assertTrue(window.preflight_button.isEnabled())
+                self.assertTrue(window.plan_button.isEnabled())
+                window.selected_cluster["enabled"] = True
+                window._render_selected_cluster()
                 window._update_action_visibility()
                 self.assertTrue(window.preconfig_button.isEnabled())
                 self.assertFalse(window.reload_member_button.isVisible())
@@ -155,6 +165,7 @@ class DesktopWindowTests(unittest.TestCase):
             ):
                 window = hya_gui.MainWindow()
                 window.cluster_list.setCurrentRow(2)
+                window.selected_cluster["enabled"] = True
                 window.busy = True
                 window.active_worker = object()
                 facts = hya_gui.backend.DeviceFacts(

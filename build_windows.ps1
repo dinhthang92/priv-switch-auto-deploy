@@ -4,15 +4,15 @@ if (-not (Test-Path ".build-venv\Scripts\python.exe")) {
   py -m venv .build-venv
 }
 .\.build-venv\Scripts\python.exe -m pip install -r requirements-build.txt
-if (Test-Path "dist\HYA-Switch-Deploy.exe") {
-  Remove-Item "dist\HYA-Switch-Deploy.exe" -Force
+if (Test-Path "dist\Network-Deploy.exe") {
+  Remove-Item "dist\Network-Deploy.exe" -Force
 }
 .\.build-venv\Scripts\python.exe -m PyInstaller --clean --onefile `
-  --name HYA-Switch-Deploy `
+  --name Network-Deploy `
   --collect-submodules serial.tools `
   --collect-submodules paramiko `
   --collect-data paramiko `
   --windowed `
   --add-data "inventory.example.json;." `
   hya_gui.py
-Write-Host "Built dist\HYA-Switch-Deploy.exe for this Windows architecture."
+Write-Host "Built dist\Network-Deploy.exe for this Windows architecture."
