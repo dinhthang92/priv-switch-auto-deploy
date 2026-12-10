@@ -2,6 +2,8 @@
 
 ## Bản app hiện có
 
+[Mở hướng dẫn thao tác có ảnh và mũi tên (PDF)](docs/HYA-Switch-Deploy-Huong-dan.pdf).
+
 Repo có app desktop mở cửa sổ trong `hya_gui.py` và backend triển khai trong `hya_switch_deploy.py`. Giao diện hỗ trợ Tiếng Việt và English, mặc định Tiếng Việt; lựa chọn ngôn ngữ được lưu trên máy. Cửa sổ cho chọn inventory/cụm, quét cổng console, nhận diện PID/serial/IOS XE/interface, xem trước lệnh và xác nhận trước khi áp. Với C9300L, app có luồng pre-config riêng cho member đầu tiên trước khi ghép stack; tạo user local, SSHv2, public key, login local cho VTY/console, priority 15 và OOB DHCP. App có thể lưu cấu hình sau read-back rồi reload riêng và đọc lại sau boot. Luồng access stack hai member áp VLAN/SVI/Port-channel; C9500 stage SVL/DAD từng chassis, nghiệm thu cặp sau reboot. Báo cáo JSON không chứa mật khẩu, password hash hoặc public key.
 
 ### Cài và chạy
