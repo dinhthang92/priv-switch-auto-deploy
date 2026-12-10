@@ -409,7 +409,7 @@ def access_management_vlan(cluster: dict[str, Any]) -> int:
 
 
 def access_trunk_vlans(cluster: dict[str, Any]) -> set[int]:
-    return set(cluster.get("approved_vlans", [1000])) | {access_management_vlan(cluster)}
+    return set(cluster.get("approved_vlans", [1000]))
 
 
 def access_management_plan(cluster: dict[str, Any]) -> list[str]:

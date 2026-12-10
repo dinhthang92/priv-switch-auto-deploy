@@ -23,7 +23,7 @@ Dùng luồng này khi `C9300L-24P` đang chạy độc lập, trước khi ghé
 6. Sau khi đã xem kết quả lưu, bấm **Reload & kiểm tra lại**, xác nhận switch serial đúng trong hộp thoại và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
 7. Xem báo cáo post-reload. Nếu OOB đã nhận DHCP và host key của switch đã được HYA xác minh trong `known_hosts` trên máy vendor, bấm **Kiểm tra đăng nhập SSH OOB** để thử đăng nhập thật.
 
-P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN trong inventory và thêm uplink member 1 bằng LACP active. Sau khi ghép member thứ hai, P2 kiểm tra uplink P1, thêm uplink member 2 vào cùng nhóm và áp cấu hình mẫu. Với pilot `C9300L-24T-4X`, P1 tạo thêm VLAN 100 và đặt IP quản trị trên `Vlan100`, gateway `10.17.196.1`. Với `C9300L-24P`, IP quản trị trên `Vlan1000` được đặt ở P2.
+P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN trong inventory và thêm uplink member 1 bằng LACP active. Sau khi ghép member thứ hai, P2 kiểm tra uplink P1, thêm uplink member 2 vào cùng nhóm và áp cấu hình mẫu. Với pilot `C9300L-24T-4X`, P1 tạo thêm VLAN 100 và đặt IP quản trị trên `Vlan100`, gateway `10.17.196.1`. Po1 của pilot chỉ mang VLAN 1000. Cần đường Layer 2 riêng cho VLAN 100 để nghiệm thu gateway quản trị. Với `C9300L-24P`, IP quản trị trên `Vlan1000` được đặt ở P2.
 
 ### 3. Cấu hình access stack hai member
 
@@ -79,7 +79,7 @@ Use this workflow while the `C9300L-24P` is standalone, before adding the second
 6. After reviewing the saved result, click **Reload & recheck member**, confirm the switch serial in the dialog, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
 7. Review the post-reload report. If OOB received DHCP and HYA verified the switch host key in the vendor computer’s `known_hosts`, click **Test OOB SSH login** to test a real login.
 
-Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a trunk for the inventory VLANs and adds the first member uplink with LACP active. After the second member joins, Phase 2 checks the first uplink, adds the second member uplink to the group, and applies the access template. On the `C9300L-24T-4X` pilot, Phase 1 also creates VLAN 100 and configures its management SVI with gateway `10.17.196.1`. On `C9300L-24P`, the `Vlan1000` management IP is configured in Phase 2.
+Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a trunk for the inventory VLANs and adds the first member uplink with LACP active. After the second member joins, Phase 2 checks the first uplink, adds the second member uplink to the group, and applies the access template. On the `C9300L-24T-4X` pilot, Phase 1 also creates VLAN 100 and configures its management SVI with gateway `10.17.196.1`. Pilot Po1 carries only VLAN 1000. Testing the management gateway requires a separate VLAN 100 Layer 2 path. On `C9300L-24P`, the `Vlan1000` management IP is configured in Phase 2.
 
 ### 3. Configure a two-member access stack
 

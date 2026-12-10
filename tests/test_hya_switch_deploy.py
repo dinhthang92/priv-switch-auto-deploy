@@ -283,7 +283,7 @@ Po1 1000-1002,1200
         self.assertIn("interface Vlan100", phase_one)
         self.assertIn("ip address 10.17.196.105 255.255.255.0", phase_one)
         self.assertIn("ip default-gateway 10.17.196.1", phase_one)
-        self.assertIn("switchport trunk allowed vlan 100,1000", phase_one)
+        self.assertIn("switchport trunk allowed vlan 1000", phase_one)
         self.assertNotIn("interface Vlan100", phase_two)
         self.assertNotIn("interface Gi1/0/24", phase_one)
         self.assertNotIn("interface Gi2/0/24", phase_two)
@@ -1483,9 +1483,9 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     return "interface GigabitEthernet0/0\n vrf forwarding Mgmt-vrf\n ip address dhcp"
                 if command == "show running-config | section ^interface TenGigabitEthernet1/1/4$":
                     return ("interface TenGigabitEthernet1/1/4\n switchport mode trunk"
-                            "\n switchport trunk allowed vlan 100,1000\n channel-group 1 mode active")
+                            "\n switchport trunk allowed vlan 1000\n channel-group 1 mode active")
                 if command == "show running-config | section ^interface Port-channel1$":
-                    return "interface Port-channel1\n switchport mode trunk\n switchport trunk allowed vlan 100,1000"
+                    return "interface Port-channel1\n switchport mode trunk\n switchport trunk allowed vlan 1000"
                 if command == "show vlan id 100":
                     return "100 VLAN0100                          active"
                 if command == "show running-config | section ^interface Vlan100$":
