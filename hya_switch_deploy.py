@@ -408,7 +408,10 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
     ip = cluster["vlan1000_ip"]
     return [
         "configure terminal",
+        "no ip routing",
         "ip default-gateway 10.17.196.1",
+        "vtp mode off",
+        "spanning-tree mode rapid-pvst",
         "port-channel load-balance src-dst-ip",
         "vlan 1000",
         "exit",
@@ -443,7 +446,6 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
         f"switchport trunk allowed vlan {vlan_list}",
         "no shutdown",
         "end",
-        "write memory",
     ]
 
 
@@ -1842,7 +1844,7 @@ def apply_access(
             raise AppError("Thiết bị thay đổi hoặc không còn khớp preflight:\n- " + "\n- ".join(errors))
         for command in plan:
             try:
-                console.command(command, timeout=45 if command == "write memory" else 20)
+                console.command(command)
                 steps.append(command)
             except AppError as exc:
                 report = save_report(cluster, port, current, [str(exc)], "apply_failed", steps)
@@ -1855,6 +1857,8 @@ def apply_access(
             ("show switch", r"(?ms)(?=.*^\s*\*?\s*1\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)(?=.*^\s*\*?\s*2\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)"),
             ("show etherchannel summary", r"(?m)^\s*1\s+Po1\(SU\)\s+.*\bGi1/0/24\(P\).*\bGi2/0/24\(P\)"),
             ("show etherchannel load-balance", r"(?i)src-dst-ip"),
+            ("show vtp status", r"(?im)^VTP Operating Mode[ \t]*:[ \t]*Off[ \t]*$"),
+            ("show spanning-tree summary", r"(?im)^Switch is in rapid-pvst mode[ \t]*$"),
             ("show ip interface brief", r"(?im)^\s*Vlan1000\s+" + re.escape(cluster["vlan1000_ip"]) + r"\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show running-config | include ^ip default-gateway", r"(?m)^ip default-gateway 10\.17\.196\.1\s*$"),
             ("show interfaces trunk", None),
@@ -1877,9 +1881,16 @@ def apply_access(
             if not re.search(r"Success rate is\s+100 percent", ping, re.IGNORECASE):
                 failed_checks.append("ping 10.17.196.1 source Vlan1000")
         outcome = "apply_completed" if not failed_checks else "apply_needs_review"
+        if not failed_checks:
+            try:
+                console.command("write memory", timeout=45)
+                steps.append("write memory")
+            except AppError as exc:
+                report = save_report(cluster, port, current, [str(exc)], "apply_failed", steps)
+                raise AppError(f"{exc}\nBáo cáo: {report}") from exc
         report = save_report(cluster, port, current, failed_checks, outcome, steps)
         if failed_checks:
-            message = "Cấu hình đã gửi và lưu, nhưng read-back chưa đạt: " + ", ".join(failed_checks)
+            message = "Cấu hình đã gửi; read-back chưa đạt nên chưa lưu: " + ", ".join(failed_checks)
             if progress_callback:
                 progress_callback(message)
             else:

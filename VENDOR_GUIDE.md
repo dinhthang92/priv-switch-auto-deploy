@@ -29,8 +29,8 @@ Luồng member đầu chưa cấu hình uplink stack hoặc IP `Vlan1000`. Ghép
 
 1. Kiểm tra inventory có đúng hai serial member, IP `Vlan1000` đúng thứ tự `.105`, `.106`, `.107`, và danh sách VLAN trunk đã duyệt.
 2. Nối console vào stack đã hình thành; nhận diện phải thấy đúng hai serial `C9300L-24P` và các interface `Gi1/0/24`, `Gi2/0/24`.
-3. Bấm **Xem cấu hình**, rà soát IP/gateway/VLAN/uplink; sau đó bấm **Áp cấu hình access** và nhập `APPLY <cluster-id>`.
-4. App cấu hình OOB DHCP, SSHv2/VTY local, `Vlan1000`, gateway, `Port-channel1`, trunk, LACP active và load-balance `src-dst-ip`; app đọc lại member, bundle, VLAN/gateway rồi lưu.
+3. Bấm **Xem cấu hình**, rà soát IP/gateway/VLAN/uplink; sau đó bấm **Áp cấu hình access** và chọn **Xác nhận và gửi lệnh**.
+4. Profile Access dùng Layer 2, Rapid PVST, VTP off và load-balance `src-dst-ip`. App lấy thông số interface và VLAN của cụm từ inventory và profile phần cứng. App đọc lại chế độ STP/VTP, trạng thái member, bundle, VLAN, gateway và OOB trước khi lưu.
 5. Xác nhận từ mạng quản trị HYA rằng SSH tới IP `Vlan1000` truy cập được. IP `GigabitEthernet0/0` là OOB riêng.
 
 ### 4. C9500 StackWise Virtual
@@ -85,8 +85,8 @@ The first-member workflow does not configure stack uplinks or the `Vlan1000` IP.
 
 1. Confirm inventory has exactly two member serials, the correct `Vlan1000` address in `.105`, `.106`, `.107` order, and approved trunk VLANs.
 2. Connect the console to the formed stack. Identification must show both `C9300L-24P` serials and `Gi1/0/24`, `Gi2/0/24`.
-3. Click **View configuration**, review IP/gateway/VLAN/uplinks, then click **Apply access config** and type `APPLY <cluster-id>`.
-4. The app configures OOB DHCP, SSHv2/VTY local login, `Vlan1000`, gateway, `Port-channel1`, trunk, LACP active, and `src-dst-ip` load balancing. It reads back member, bundle, VLAN, and gateway status before saving.
+3. Click **View configuration**, review IP/gateway/VLAN/uplinks, then click **Apply access config** and select **Confirm and send**.
+4. The access profile uses Layer 2, Rapid PVST, VTP off, and `src-dst-ip` load balancing. The app uses inventory and model profiles for each cluster's interface and VLAN settings. It reads back STP/VTP modes, member, bundle, VLAN, gateway, and OOB status before saving.
 5. Confirm from the HYA management network that SSH to the `Vlan1000` address works. `GigabitEthernet0/0` is the separate OOB path.
 
 ### 4. C9500 StackWise Virtual

@@ -255,6 +255,11 @@ class PlanTests(unittest.TestCase):
         self.assertIn("ip address 10.17.196.105 255.255.255.0", plan)
         self.assertIn("switchport trunk allowed vlan 1000,1200", plan)
         self.assertIn("port-channel load-balance src-dst-ip", plan)
+        self.assertIn("spanning-tree mode rapid-pvst", plan)
+        self.assertIn("vtp mode off", plan)
+        self.assertIn("no ip routing", plan)
+        self.assertFalse(any(command.startswith(("aaa ", "radius ", "tacacs ")) for command in plan))
+        self.assertNotIn("write memory", plan)
 
     def test_trunk_vlan_parser_handles_ranges_and_rejects_invalid_output(self):
         output = """Port Vlans allowed on trunk
@@ -1236,6 +1241,8 @@ class AccessApplyTests(unittest.TestCase):
             "show switch": "*1 Active 0000.0000.0001 5 V02 Ready\n 2 Standby 0000.0000.0002 1 V02 Ready",
             "show etherchannel summary": "1 Po1(SU) LACP Gi1/0/24(P) Gi2/0/24(P)",
             "show etherchannel load-balance": "EtherChannel Load-Balancing Method: src-dst-ip",
+            "show vtp status": "VTP Operating Mode                : Off",
+            "show spanning-tree summary": "Switch is in rapid-pvst mode",
             "show ip interface brief": (
                 "GigabitEthernet0/0 192.0.2.25 YES DHCP up up\n"
                 "Vlan1000 10.17.196.105 YES manual up up"
@@ -1282,6 +1289,7 @@ class AccessApplyTests(unittest.TestCase):
         self.assertIn("show switch", FakeConsole.commands)
         self.assertIn("show etherchannel load-balance", FakeConsole.commands)
         self.assertIn("ping 10.17.196.1 source Vlan1000", FakeConsole.commands)
+        self.assertEqual("write memory", FakeConsole.commands[-1])
 
 
 class AccessMemberPreconfigTests(unittest.TestCase):
