@@ -7,12 +7,13 @@ import sys
 import threading
 import json
 import re
+from string import Template
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import QObject, QPoint, QRunnable, QThreadPool, QUrl, Qt, Signal, Slot
-from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QPainter, QPen, QPolygon
+from PySide6.QtGui import QDesktopServices, QFontDatabase, QPainter, QPalette, QPen, QPolygon
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -39,6 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 import hya_switch_deploy as backend
+from hya_appearance import APPEARANCES, colors
 
 
 LANG = {
@@ -57,6 +59,7 @@ LANG = {
         "port_hint": "Nếu chỉ có một cổng, app tự chọn. Khi có nhiều cổng, chọn đúng adapter console.",
         "actions": "Cấu hình",
         "view_config": "Xem cấu hình",
+        "view_access_config": "Xem cấu hình P2",
         "apply_access": "P2 · Áp cấu hình stack",
         "preconfig_member": "P1 · Chuẩn bị member đầu",
         "stage_svl": "Stage SVL",
@@ -80,7 +83,7 @@ LANG = {
         "demo_locked": " / Khóa",
         "approved": "Đã duyệt",
         "locked": "Đang khóa",
-        "vlan_detail": "VLAN 1000: {ip}/24 · gateway 10.17.196.1",
+        "vlan_detail": "IP quản trị {phase}: {ip}/24 (VLAN 1000) · gateway 10.17.196.1",
         "expected_serials": "Serial dự kiến: {serials}",
         "port_single": "Đã tự chọn adapter. Bấm Nhận diện switch để xác nhận thiết bị.",
         "port_multiple": "Tìm thấy nhiều cổng. Chọn adapter console trong danh sách.",
@@ -167,6 +170,7 @@ LANG = {
         "role_access": "Access",
         "status_no_device": "Sẵn sàng · chưa có thiết bị nào được cấu hình",
         "language": "Ngôn ngữ",
+        "appearance": "Giao diện",
     },
     "en": {
         "title": "HYA Switch Deploy",
@@ -183,6 +187,7 @@ LANG = {
         "port_hint": "One port is selected automatically. If several appear, choose the correct console adapter.",
         "actions": "Configuration",
         "view_config": "View configuration",
+        "view_access_config": "View P2 plan",
         "apply_access": "P2 · Apply stack configuration",
         "preconfig_member": "P1 · Pre-config first member",
         "stage_svl": "Stage SVL",
@@ -206,7 +211,7 @@ LANG = {
         "demo_locked": " / Locked",
         "approved": "Approved",
         "locked": "Locked",
-        "vlan_detail": "VLAN 1000: {ip}/24 · gateway 10.17.196.1",
+        "vlan_detail": "{phase} management IP: {ip}/24 (VLAN 1000) · gateway 10.17.196.1",
         "expected_serials": "Expected serials: {serials}",
         "port_single": "Adapter selected automatically. Use Identify switch to confirm the device.",
         "port_multiple": "Several ports found. Select the console adapter from the list.",
@@ -293,6 +298,7 @@ LANG = {
         "role_access": "Access",
         "status_no_device": "Ready · no device configured yet",
         "language": "Language",
+        "appearance": "Appearance",
     },
 }
 
@@ -534,7 +540,7 @@ class Selector(QComboBox):
         center = rect.center()
         with QPainter(self) as painter:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            pen = QPen(QColor("#365954" if self.isEnabled() else "#869a92"), 1.6)
+            pen = QPen(self.palette().color(QPalette.ColorRole.Text), 1.6)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)
@@ -642,7 +648,11 @@ class AccessMemberSetupDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.locale = self._load_locale()
+        self.preferences = self._load_preferences()
+        language = self.preferences.get("language")
+        self.locale = language if isinstance(language, str) and language in LANG else "vi"
+        appearance = self.preferences.get("appearance")
+        self.appearance = appearance if isinstance(appearance, str) and appearance in APPEARANCES else "rack"
         self.status_text = ""
         self.inventory_file = backend.DEFAULT_INVENTORY
         self.setWindowTitle("HYA | Switch Deploy")
@@ -663,14 +673,14 @@ class MainWindow(QMainWindow):
         self.refresh_ports(show_message=False)
         self._set_status(self.t("ready"))
 
-    def _load_locale(self) -> str:
+    def _load_preferences(self) -> dict:
         try:
             data = json.loads((backend.APP_DATA_DIR / "preferences.json").read_text(encoding="utf-8"))
-            if data.get("language") in LANG:
-                return data["language"]
-        except (OSError, json.JSONDecodeError, AttributeError):
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError):
             pass
-        return "vi"
+        return {}
 
     def t(self, key: str, **values: Any) -> str:
         return LANG[self.locale][key].format(**values)
@@ -776,20 +786,35 @@ class MainWindow(QMainWindow):
         if language not in LANG or language == self.locale:
             return
         self.locale = language
+        self._save_preferences()
+        self._retranslate()
+
+    def change_appearance(self, index: int) -> None:
+        appearance = self.appearance_combo.itemData(index)
+        if appearance not in APPEARANCES or appearance == self.appearance:
+            return
+        self.appearance = appearance
+        self._apply_appearance()
+        self._save_preferences()
+
+    def _save_preferences(self) -> None:
+        self.preferences.update(language=self.locale, appearance=self.appearance)
         try:
             backend.APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
             (backend.APP_DATA_DIR / "preferences.json").write_text(
-                json.dumps({"language": self.locale}, ensure_ascii=False, indent=2) + "\n",
+                json.dumps(self.preferences, ensure_ascii=False, indent=2) + "\n",
                 encoding="utf-8",
             )
         except OSError as exc:
             self._log(str(exc))
-        self._retranslate()
 
     def _retranslate(self) -> None:
         self.setWindowTitle(self.t("title"))
         self.subtitle_label.setText(self.t("subtitle"))
         self.language_label.setText(self.t("language"))
+        self.appearance_label.setText(self.t("appearance"))
+        for index, appearance in enumerate(APPEARANCES.values()):
+            self.appearance_combo.setItemText(index, appearance.names[self.locale == "en"])
         self.inventory_label.setText(self.t("inventory"))
         self.browse_button.setText(self.t("choose_file"))
         self.reload_button.setText(self.t("reload"))
@@ -798,7 +823,6 @@ class MainWindow(QMainWindow):
         self.refresh_button.setText(self.t("scan_ports"))
         self.preflight_button.setText(self.t("identify"))
         self.action_heading.setText(self.t("actions"))
-        self.plan_button.setText(self.t("view_config"))
         self.deploy_button.setText(self.t("apply_access"))
         self.preconfig_button.setText(self.t("preconfig_member"))
         self.stage_button.setText(self.t("stage_svl"))
@@ -845,7 +869,8 @@ class MainWindow(QMainWindow):
         role = self.t(role_key) if role_key else cluster["role"]
         details = [f"{role} / {cluster['model']} / {cluster['id']}"]
         if cluster.get("vlan1000_ip"):
-            details.append(self.t("vlan_detail", ip=cluster["vlan1000_ip"]))
+            phase = "P1" if backend.PROFILES[cluster["model"]].get("management_in_phase_one") else "P2"
+            details.append(self.t("vlan_detail", ip=cluster["vlan1000_ip"], phase=phase))
         if cluster.get("expected_serials"):
             details.append(self.t("expected_serials", serials=", ".join(cluster["expected_serials"])))
         self.cluster_name.setText(cluster["name"])
@@ -899,6 +924,17 @@ class MainWindow(QMainWindow):
         title_stack.addWidget(self.subtitle_label)
         header.addLayout(title_stack)
         header.addStretch(1)
+        self.appearance_label = QLabel()
+        self.appearance_label.setObjectName("mastheadText")
+        header.addWidget(self.appearance_label)
+        self.appearance_combo = Selector()
+        self.appearance_combo.setObjectName("appearanceSelector")
+        self.appearance_label.setBuddy(self.appearance_combo)
+        for key, appearance in APPEARANCES.items():
+            self.appearance_combo.addItem(appearance.names[self.locale == "en"], key)
+        self.appearance_combo.setCurrentIndex(self.appearance_combo.findData(self.appearance))
+        self.appearance_combo.currentIndexChanged.connect(self.change_appearance)
+        header.addWidget(self.appearance_combo)
         self.language_label = QLabel()
         self.language_label.setObjectName("mastheadText")
         header.addWidget(self.language_label)
@@ -933,15 +969,19 @@ class MainWindow(QMainWindow):
         self.cluster_list.currentRowChanged.connect(self.select_cluster)
         left_layout.addWidget(self.cluster_list, 1)
 
+        inventory_panel = QWidget()
+        inventory_layout = QVBoxLayout(inventory_panel)
+        inventory_layout.setContentsMargins(0, 0, 0, 0)
+        inventory_layout.setSpacing(9)
         self.inventory_label = QLabel()
         self.inventory_label.setObjectName("sectionTitle")
-        left_layout.addWidget(self.inventory_label)
+        inventory_layout.addWidget(self.inventory_label)
         self.inventory_path = QLineEdit()
         self.inventory_path.setObjectName("inventoryPath")
         self.inventory_path.setReadOnly(True)
         self.inventory_path.setMinimumWidth(0)
         self.inventory_label.setBuddy(self.inventory_path)
-        left_layout.addWidget(self.inventory_path)
+        inventory_layout.addWidget(self.inventory_path)
         inventory_row = QHBoxLayout()
         self.browse_button = QPushButton()
         self.browse_button.clicked.connect(self.browse_inventory)
@@ -949,11 +989,12 @@ class MainWindow(QMainWindow):
         self.reload_button = QPushButton()
         self.reload_button.clicked.connect(lambda: self.load_inventory())
         inventory_row.addWidget(self.reload_button)
-        left_layout.addLayout(inventory_row)
+        inventory_layout.addLayout(inventory_row)
         self.inventory_note = QLabel("")
         self.inventory_note.setWordWrap(True)
         self.inventory_note.setObjectName("muted")
-        left_layout.addWidget(self.inventory_note)
+        inventory_layout.addWidget(self.inventory_note)
+        left_layout.addWidget(inventory_panel)
         splitter.addWidget(left)
 
         right = QWidget()
@@ -1025,7 +1066,9 @@ class MainWindow(QMainWindow):
         workflow_layout = QGridLayout(workflow)
         workflow_layout.setContentsMargins(18, 12, 18, 12)
         workflow_layout.setSpacing(8)
-        actions = QHBoxLayout()
+        action_buttons = QWidget()
+        actions = QHBoxLayout(action_buttons)
+        actions.setContentsMargins(0, 0, 0, 0)
         self.action_heading = QLabel()
         self.action_heading.setObjectName("sectionTitle")
         workflow_layout.addWidget(self.action_heading, 0, 0)
@@ -1044,9 +1087,11 @@ class MainWindow(QMainWindow):
         self.stage_button.clicked.connect(self.stage_selected)
         actions.addWidget(self.stage_button)
         actions.addStretch(1)
-        workflow_layout.addLayout(actions, 0, 1)
+        workflow_layout.addWidget(action_buttons, 0, 1)
 
-        checks = QHBoxLayout()
+        check_buttons = QWidget()
+        checks = QHBoxLayout(check_buttons)
+        checks.setContentsMargins(0, 0, 0, 0)
         self.check_heading = QLabel()
         self.check_heading.setObjectName("sectionTitle")
         workflow_layout.addWidget(self.check_heading, 1, 0)
@@ -1061,7 +1106,7 @@ class MainWindow(QMainWindow):
         self.reload_member_button.clicked.connect(self.reload_preconfigured_member)
         checks.addWidget(self.reload_member_button)
         checks.addStretch(1)
-        workflow_layout.addLayout(checks, 1, 1)
+        workflow_layout.addWidget(check_buttons, 1, 1)
         right_layout.addWidget(workflow)
 
         output_panel = QFrame()
@@ -1088,29 +1133,79 @@ class MainWindow(QMainWindow):
         right_layout.addWidget(output_panel, 1)
 
         splitter.addWidget(right)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([258, 822])
         workspace = QVBoxLayout()
-        workspace.setContentsMargins(20, 16, 20, 12)
         workspace.setSpacing(0)
         workspace.addWidget(splitter)
         root_layout.addLayout(workspace, 1)
+        self.workspace_layout = workspace
+        self.splitter = splitter
+        self.inventory_rail = left
+        self.inventory_rail_layout = left_layout
+        self.inventory_panel = inventory_panel
+        self.workflow_layout = workflow_layout
+        self.workflow_rows = (
+            (self.action_heading, action_buttons), (self.check_heading, check_buttons),
+        )
+        self.deployment_layout = right_layout
+        self.panels = {"summary": summary, "console": console, "workflow": workflow, "output": output_panel}
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("statusLine")
         root_layout.addWidget(self.status_label)
         self.setCentralWidget(root)
-        self.setTabOrder(self.language_combo, self.cluster_list)
-        self.setTabOrder(self.reload_button, self.port_combo)
-        self.setTabOrder(self.port_combo, self.refresh_button)
-        self.setTabOrder(self.refresh_button, self.preflight_button)
-        self.setTabOrder(self.preconfig_button, self.deploy_button)
-        self._apply_style()
+        self._apply_appearance()
         self._retranslate()
         self._update_action_visibility()
 
-    def _apply_style(self) -> None:
+    def _apply_appearance(self) -> None:
+        appearance = APPEARANCES[self.appearance]
+        rail_index = int(appearance.rail_right)
+        self.splitter.insertWidget(rail_index, self.inventory_rail)
+        self.splitter.setStretchFactor(rail_index, 0)
+        self.splitter.setStretchFactor(1 - rail_index, 1)
+        remainder = max(self.width() - appearance.rail_width, 600)
+        self.splitter.setSizes(
+            [remainder, appearance.rail_width] if appearance.rail_right else [appearance.rail_width, remainder]
+        )
+        margins = (12, 10, 12, 8) if appearance.compact else (20, 16, 20, 12)
+        self.workspace_layout.setContentsMargins(*margins)
+        self.deployment_layout.setSpacing(6 if appearance.compact else 10)
+        self.inventory_rail_layout.removeWidget(self.inventory_panel)
+        if appearance.inventory_first:
+            self.inventory_rail_layout.insertWidget(0, self.inventory_panel)
+        else:
+            self.inventory_rail_layout.addWidget(self.inventory_panel)
+        rows = self.workflow_rows[::-1] if appearance.checks_first else self.workflow_rows
+        for row, widgets in enumerate(rows):
+            for column, widget in enumerate(widgets):
+                self.workflow_layout.removeWidget(widget)
+                self.workflow_layout.addWidget(widget, row, column)
+
+        for panel in self.panels.values():
+            self.deployment_layout.removeWidget(panel)
+        for name in appearance.order:
+            self.deployment_layout.addWidget(self.panels[name], int(name == "output"))
+
+        action_order = (self.plan_button, self.preconfig_button, self.deploy_button, self.stage_button)
+        check_order = (self.verify_svl_button, self.verify_ssh_button, self.reload_member_button)
+        inventory_order = (self.inventory_path, self.browse_button, self.reload_button)
+        rail_order = (
+            (*inventory_order, self.cluster_list) if appearance.inventory_first
+            else (self.cluster_list, *inventory_order)
+        )
+        controls = {
+            "summary": (),
+            "console": (self.refresh_button, self.port_combo, self.preflight_button),
+            "workflow": check_order + action_order if appearance.checks_first else action_order + check_order,
+            "output": (self.report_button, self.output),
+        }
+        tab_order = [
+            self.appearance_combo, self.language_combo, *rail_order,
+            *(control for section in appearance.order for control in controls[section]),
+        ]
+        for first, second in zip(tab_order, tab_order[1:]):
+            self.setTabOrder(first, second)
+
         families = QFontDatabase.families()
         font = next(
             (family for family in ("Avenir Next", "Segoe UI") if family in families),
@@ -1120,91 +1215,97 @@ class MainWindow(QMainWindow):
             (family for family in ("Menlo", "Consolas") if family in families),
             QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family(),
         )
-        self.setStyleSheet("""
-            QWidget { color: #142e32; font-family: "UI_FONT"; font-size: 14px; }
-            QWidget#appRoot, QDialog { background: #eff3f0; }
-            QFrame#masthead { background: #12373b; border-bottom: 3px solid #23756c; }
-            QFrame#faceplate { background: #19474a; border: 1px solid #56827c; border-radius: 5px; }
-            QFrame#faceplatePort { background: #a8d6c7; border-radius: 1px; }
-            QLabel#appTitle { color: #ffffff; font-size: 25px; font-weight: 700; }
-            QLabel#mastheadText { color: #c5ddd5; font-size: 13px; }
+        style = Template("""
+            QWidget { color: $INK; font-family: "$UI_FONT"; font-size: 14px; }
+            QWidget#appRoot, QDialog { background: $PAPER; }
+            QFrame#masthead { background: $HEADER; border-bottom: 3px solid $ACCENT; }
+            QFrame#faceplate { background: $HEADER_HOVER; border: 1px solid $HEADER_EDGE; border-radius: 5px; }
+            QFrame#faceplatePort { background: $HEADER_LABEL; border-radius: 1px; }
+            QLabel#appTitle { color: $ON_HEADER; font-size: 25px; font-weight: 700; }
+            QLabel#mastheadText { color: $HEADER_LABEL; font-size: 13px; }
             QFrame#inventoryRail, QFrame#panel {
-                background: #ffffff; border: 1px solid #d0dbd5; border-radius: 8px;
+                background: $SURFACE; border: 1px solid $PANEL_BORDER; border-radius: ${RADIUS}px;
             }
             QFrame#clusterSummary {
-                background: #e3eee8; border: 1px solid #cadcd2; border-left: 4px solid #23756c;
-                border-radius: 8px;
+                background: $SUMMARY; border: 1px solid $PANEL_BORDER; border-left: 4px solid $ACCENT;
+                border-radius: ${RADIUS}px;
             }
             QLabel#clusterTitle { font-size: 23px; font-weight: 700; }
             QLabel#sectionTitle, QLabel#dialogTitle { font-size: 15px; font-weight: 700; }
-            QLabel#muted { color: #48635f; font-size: 13px; }
+            QLabel#muted { color: $QUIET; font-size: 13px; }
             QLabel#statusPill {
-                background: #f6e6d2; color: #744214; border-radius: 4px; padding: 4px 8px;
+                background: $LOCKED_BG; color: $LOCKED; border-radius: 4px; padding: 4px 8px;
                 font-size: 12px; font-weight: 700;
             }
-            QLabel#statusPill[approved="true"] { background: #cce6d9; color: #21564a; }
-            QFrame#portIndicator { background: #ae6328; border-radius: 4px; }
-            QFrame#portIndicator[detected="true"] { background: #23756c; }
+            QLabel#statusPill[approved="true"] { background: $CHECKED_BG; color: $CHECKED; }
+            QFrame#portIndicator { background: $WARNING; border-radius: 4px; }
+            QFrame#portIndicator[detected="true"] { background: $DETECTED; }
             QLabel#statusLine {
-                background: #e3ebe6; color: #294b48; border-top: 1px solid #d0dbd5;
+                background: $SOFT; color: $QUIET; border-top: 1px solid $PANEL_BORDER;
                 padding: 6px 22px; font-size: 13px;
             }
             QLineEdit, QComboBox, QPlainTextEdit, QListWidget {
-                background: #ffffff; border: 1px solid #b9ccc2; border-radius: 5px; padding: 6px 9px;
-                selection-background-color: #d1e8dc; selection-color: #142e32;
+                background: $SURFACE; border: 1px solid $FIELD_BORDER; border-radius: 5px; padding: 6px 9px;
+                selection-background-color: $SELECTED; selection-color: $INK;
             }
+            QLineEdit, QPlainTextEdit { placeholder-text-color: $QUIET; }
+            QToolTip { background: $SURFACE; color: $INK; border: 1px solid $FIELD_BORDER; }
             QLineEdit#inventoryPath { font-size: 12px; }
             QComboBox { padding-right: 22px; }
-            QComboBox::drop-down { width: 21px; border-left: 1px solid #d0dbd5; }
+            QComboBox::drop-down { width: 21px; border-left: 1px solid $PANEL_BORDER; }
             QComboBox::down-arrow { image: none; }
             QComboBox QLineEdit { border: 0; padding: 0; background: transparent; }
             QComboBox#languageSelector { min-width: 86px; }
-            QComboBox QAbstractItemView { background: #ffffff; selection-background-color: #d1e8dc; }
-            QPlainTextEdit { font-family: "MONO_FONT"; font-size: 13px; }
+            QComboBox#appearanceSelector { min-width: 94px; }
+            QComboBox QAbstractItemView {
+                background: $SURFACE; color: $INK; selection-background-color: $SELECTED; selection-color: $INK;
+            }
+            QPlainTextEdit { font-family: "$MONO_FONT"; font-size: 13px; }
             QListWidget#clusterList { border: 1px solid transparent; padding: 0; outline: 0; }
             QListWidget::item {
-                padding: 8px 7px; border-left: 3px solid transparent; border-bottom: 1px solid #e2ebe6;
+                padding: ${ITEM_Y}px 7px; border-left: 3px solid transparent; border-bottom: 1px solid $PANEL_BORDER;
             }
-            QListWidget::item:hover { background: #eff6f1; }
+            QListWidget::item:hover { background: $HOVER; }
             QListWidget::item:selected {
-                background: #e1eee6; color: #143c37; border-left-color: #23756c;
+                background: $SELECTED; color: $INK; border-left-color: $ACCENT;
             }
             QPushButton {
-                background: #ffffff; border: 1px solid #b8cbc2; border-radius: 5px;
-                padding: 6px 10px; font-weight: 600;
+                background: $SURFACE; border: 1px solid $FIELD_BORDER; border-radius: 5px;
+                padding: ${BUTTON_Y}px 10px; font-weight: 600;
             }
-            QPushButton:hover { background: #eaf4ee; }
-            QPushButton:pressed { background: #d5e7dd; }
-            QPushButton#primaryButton { color: #ffffff; background: #1d635a; border-color: #1d635a; }
-            QPushButton#primaryButton:hover { background: #174f48; }
-            QPushButton#primaryButton:pressed { background: #123d38; }
-            QPushButton#restartButton { color: #79421a; border-color: #ceab80; }
-            QPushButton#restartButton:hover { background: #f6e6d2; }
+            QPushButton:hover { background: $HOVER; }
+            QPushButton:pressed { background: $SELECTED; }
+            QPushButton#primaryButton { color: $ON_ACCENT; background: $ACCENT; border-color: $ACCENT; }
+            QPushButton#primaryButton:hover { background: $ACCENT_HOVER; }
+            QPushButton#primaryButton:pressed { background: $ACCENT_PRESSED; }
+            QPushButton#restartButton { color: $CAUTION; border-color: $WARNING; }
+            QPushButton#restartButton:hover { background: $LOCKED_BG; }
             QPushButton:disabled, QPushButton#primaryButton:disabled {
-                color: #536762; background: #ebf0ed; border-color: #ccd9d2;
+                color: $QUIET; background: $SOFT; border-color: $PANEL_BORDER;
             }
-            QFrame#outputPanel { background: #12373b; border: 1px solid #12373b; border-radius: 8px; }
-            QLabel#outputTitle { color: #f0f8f4; font-size: 15px; font-weight: 700; }
-            QPushButton#reportButton { color: #f0f8f4; background: #1e484b; border-color: #668881; }
-            QPushButton#reportButton:hover { background: #30615f; }
-            QPushButton#reportButton:disabled { color: #aec5bf; background: #163b3e; border-color: #476965; }
+            QFrame#outputPanel { background: $HEADER; border: 1px solid $HEADER; border-radius: ${RADIUS}px; }
+            QLabel#outputTitle { color: $ON_HEADER; font-size: 15px; font-weight: 700; }
+            QPushButton#reportButton { color: $ON_HEADER; background: $HEADER_HOVER; border-color: $HEADER_EDGE; }
+            QPushButton#reportButton:hover { background: $HEADER_EDGE; }
+            QPushButton#reportButton:disabled { color: $HEADER_LABEL; background: $HEADER; border-color: $HEADER_EDGE; }
             QPlainTextEdit#outputConsole {
-                background: #0e2c30; color: #d7eee3; placeholder-text-color: #adcac1;
-                border-color: #385e60; padding: 7px;
+                background: $TERMINAL; color: $LOG_TEXT; placeholder-text-color: $LOG_MUTED;
+                border-color: $LOG_BORDER; padding: 7px;
             }
             QScrollBar:vertical { width: 10px; margin: 0; background: transparent; }
             QScrollBar::handle:vertical {
-                min-height: 24px; margin: 2px; border-radius: 3px; background: #809e94;
+                min-height: 24px; margin: 2px; border-radius: 3px; background: $SCROLL;
             }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
             QPushButton:focus, QPushButton#primaryButton:focus, QPushButton#restartButton:focus,
             QPushButton#reportButton:focus, QLineEdit:focus, QComboBox:focus,
             QPlainTextEdit:focus, QPlainTextEdit#outputConsole:focus, QListWidget#clusterList:focus {
-                border-color: #b26126;
+                border-color: $FOCUS;
             }
-            QSplitter::handle:hover { background: #d5e4dc; }
-        """.replace("UI_FONT", font).replace("MONO_FONT", mono))
+            QSplitter::handle:hover { background: $SELECTED; }
+        """)
+        self.setStyleSheet(style.substitute(UI_FONT=font, MONO_FONT=mono, **colors(appearance)))
 
     def _set_status(self, message: str) -> None:
         self.status_text = message
@@ -1263,6 +1364,7 @@ class MainWindow(QMainWindow):
     def _update_action_visibility(self) -> None:
         is_access = bool(self.selected_cluster and backend.is_access_model(self.selected_cluster["model"]))
         is_c9500 = bool(self.selected_cluster and self.selected_cluster["model"].startswith("C9500-"))
+        self.plan_button.setText(self.t("view_access_config" if is_access else "view_config"))
         self.deploy_button.setVisible(is_access)
         self.preconfig_button.setVisible(is_access)
         self.stage_button.setVisible(is_c9500)

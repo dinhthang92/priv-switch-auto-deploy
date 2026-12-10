@@ -451,6 +451,23 @@ def access_first_uplink_plan(cluster: dict[str, Any]) -> list[str]:
     ]
 
 
+# Global access defaults read from sw5d. Site addresses and access policies are not part of this template.
+ACCESS_PHASE_TWO_DEFAULTS = (
+    "clock timezone VIE 7 0",
+    "service timestamps debug datetime msec",
+    "service timestamps log datetime localtime show-timezone",
+    "logging buffered 819200",
+    "no ip domain lookup",
+    "lldp run",
+    "no ip http server",
+    "no ip http secure-server",
+)
+ACCESS_PHASE_TWO_READBACK = (
+    "show running-config | include ^(clock timezone|service timestamps|logging buffered|"
+    "no ip domain lookup|lldp run|no ip http)"
+)
+
+
 def access_config_plan(cluster: dict[str, Any]) -> list[str]:
     vlan_list = ",".join(map(str, sorted(access_trunk_vlans(cluster))))
     profile = PROFILES[cluster["model"]]
@@ -460,6 +477,7 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
         *([] if profile.get("management_in_phase_one") else access_management_plan(cluster)),
         "spanning-tree mode rapid-pvst",
         "port-channel load-balance src-dst-ip",
+        *ACCESS_PHASE_TWO_DEFAULTS,
         f"interface {second_uplink}",
         "switchport mode trunk",
         f"switchport trunk allowed vlan {vlan_list}",
@@ -1977,6 +1995,7 @@ def apply_access(
             ("show spanning-tree summary", r"(?im)^Switch is in rapid-pvst mode[ \t]*$"),
             ("show running-config | include ^ip default-gateway", r"(?m)^ip default-gateway 10\.17\.196\.1\s*$"),
             ("show interfaces trunk", None),
+            (ACCESS_PHASE_TWO_READBACK, None),
         ]
         failed_checks: list[str] = []
         for command, pattern in checks:
@@ -1990,6 +2009,12 @@ def apply_access(
                 actual_vlans = parse_trunk_allowed_vlans(output)
                 expected_vlans = access_trunk_vlans(cluster)
                 check_passed = actual_vlans == expected_vlans
+            elif command == ACCESS_PHASE_TWO_READBACK:
+                lines = {" ".join(line.split()) for line in output.splitlines()}
+                failed_checks.extend(
+                    f"P2: {setting}" for setting in ACCESS_PHASE_TWO_DEFAULTS if setting not in lines
+                )
+                continue
             elif command == "show switch":
                 check_passed = access_stack_ready(output)
             else:

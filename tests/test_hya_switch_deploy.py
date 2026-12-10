@@ -1314,6 +1314,7 @@ class AccessApplyTests(unittest.TestCase):
             "show etherchannel load-balance": "EtherChannel Load-Balancing Method: src-dst-ip",
             "show vtp status": "VTP Operating Mode                : Off",
             "show spanning-tree summary": "Switch is in rapid-pvst mode",
+            app.ACCESS_PHASE_TWO_READBACK: "\n".join(app.ACCESS_PHASE_TWO_DEFAULTS),
             "show ip interface brief": (
                 "GigabitEthernet0/0 192.0.2.25 YES DHCP up up\n"
                 "Vlan1000 10.17.196.105 YES manual up up"
@@ -1356,6 +1357,9 @@ class AccessApplyTests(unittest.TestCase):
         self.assertEqual("apply_completed", report["outcome"])
         self.assertEqual([], report["errors"])
         self.assertIn("channel-group 1 mode active", FakeConsole.commands)
+        self.assertIn("lldp run", FakeConsole.commands)
+        self.assertIn("no ip http secure-server", FakeConsole.commands)
+        self.assertIn(app.ACCESS_PHASE_TWO_READBACK, FakeConsole.commands)
         self.assertIn("write memory", FakeConsole.commands)
         self.assertIn("show switch", FakeConsole.commands)
         self.assertIn("show etherchannel load-balance", FakeConsole.commands)
@@ -1370,12 +1374,13 @@ class AccessApplyTests(unittest.TestCase):
             "id": "pilot", "name": "Pilot", "role": "access", "model": facts.pid,
             "expected_serials": facts.serials, "vlan1000_ip": "10.17.196.105",
         }
-        for members, svi, expected_outcome in (
-            ("Te1/1/4(P) Te2/1/4(P)", "Vlan1000", "apply_completed"),
-            ("Te1/1/4(P) Te2/1/4(P)", "Vlan100", "apply_needs_review"),
-            ("Te1/1/4(P) Te2/1/4(D)", "Vlan1000", "apply_needs_review"),
+        for members, svi, omitted_default, expected_outcome in (
+            ("Te1/1/4(P) Te2/1/4(P)", "Vlan1000", None, "apply_completed"),
+            ("Te1/1/4(P) Te2/1/4(P)", "Vlan100", None, "apply_needs_review"),
+            ("Te1/1/4(P) Te2/1/4(D)", "Vlan1000", None, "apply_needs_review"),
+            ("Te1/1/4(P) Te2/1/4(P)", "Vlan1000", "lldp run", "apply_needs_review"),
         ):
-            with self.subTest(members=members), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(members=members, svi=svi, omitted_default=omitted_default), tempfile.TemporaryDirectory() as tmp:
                 outputs = {
                     "show switch": "*1 Active aaaa.aaaa.aaaa 15 V12 Ready\n 2 Standby bbbb.bbbb.bbbb 1 V12 Ready",
                     "show ip interface brief": (
@@ -1387,6 +1392,9 @@ class AccessApplyTests(unittest.TestCase):
                     "show etherchannel load-balance": "src-dst-ip",
                     "show vtp status": "VTP Operating Mode : Off",
                     "show spanning-tree summary": "Switch is in rapid-pvst mode",
+                    app.ACCESS_PHASE_TWO_READBACK: "\n".join(
+                        setting for setting in app.ACCESS_PHASE_TWO_DEFAULTS if setting != omitted_default
+                    ),
                     "show running-config | include ^ip default-gateway": "ip default-gateway 10.17.196.1",
                     "show interfaces trunk": "Port Vlans allowed on trunk\nPo1 1000",
                     "ping 10.17.196.1 source Vlan1000": "Success rate is 100 percent (5/5)",
@@ -1406,6 +1414,8 @@ class AccessApplyTests(unittest.TestCase):
                     )
                 report = json.loads(report_path.read_text(encoding="utf-8"))
                 self.assertEqual(expected_outcome, report["outcome"])
+                if omitted_default:
+                    self.assertIn(f"P2: {omitted_default}", report["errors"])
                 commands = [call.args[0] for call in console.command.call_args_list]
                 self.assertIn("interface TenGigabitEthernet2/1/4", commands)
                 self.assertNotIn("interface TenGigabitEthernet1/1/4", commands)

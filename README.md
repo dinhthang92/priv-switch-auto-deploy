@@ -84,8 +84,10 @@ Sơ đồ Server dùng đúng số cổng của `C9500-24Y4C`; không dùng sơ 
 - Cụm access đầu tiên nhận `10.17.196.105/24` trên `Vlan1000`; các cụm tiếp theo lần lượt nhận `.106`, `.107` theo thứ tự cố định trong inventory.
 - Default gateway là `10.17.196.1`; profile access hoạt động ở Layer 2.
 - P1 tạo `Port-channel1` và cấu hình uplink member 1. P2 thêm uplink member 2 vào cùng channel group với LACP `active`. Cổng cụ thể theo model trong bảng trên.
+- Pilot `C9300L-24T-4X` đặt IP `Vlan1000` ở P1 và kiểm tra lại ở P2. Profile `C9300L-24P` đặt IP `Vlan1000` ở P2.
 - Cấu hình uplink dạng trunk. VLAN `1000` luôn được cho phép; chỉ thêm VLAN khác nếu có trong inventory đã duyệt.
 - Áp `port-channel load-balance src-dst-ip` ở global configuration.
+- P2 áp và đọc lại các thiết lập toàn cục đã chọn từ mẫu `sw5d`. Xem [hướng dẫn vendor](VENDOR_GUIDE.md) để duyệt danh sách và thao tác.
 - Khi chạy lại một cụm đã triển khai, app giữ nguyên IP đã cấp cho cụm đó; không cấp địa chỉ kế tiếp hoặc đổi IP chỉ vì chạy lại.
 
 ## Trình tự áp dụng và nghiệm thu

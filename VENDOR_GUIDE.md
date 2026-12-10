@@ -4,7 +4,7 @@
 
 ### 1. Chuẩn bị
 
-1. Mở `HYA-Switch-Deploy.app` trên macOS hoặc `HYA-Switch-Deploy.exe` trên Windows. App dùng giao diện Tiếng Việt lần đầu; đổi sang **English** ở góc trên phải nếu cần.
+1. Mở `HYA-Switch-Deploy.app` trên macOS hoặc `HYA-Switch-Deploy.exe` trên Windows. Tiếng Việt là ngôn ngữ mặc định. Ở thanh trên cùng, dùng **Ngôn ngữ** để đổi sang English và **Giao diện** để chọn bố cục phù hợp. Ví dụ, chọn **Console** để đặt nhật ký cạnh cổng console hoặc **Nghiệm thu** để đưa nút kiểm tra lên trước. App ghi nhớ hai lựa chọn cho lần mở tiếp theo.
 2. Trong mục **Tệp inventory** ở cột trái, bấm **Chọn file…** và mở inventory HYA đã duyệt. File inventory mẫu được khóa và không thể triển khai.
 3. Cắm cáp USB-console rồi bấm **Quét cổng**. Nếu có nhiều cổng, chọn đúng cổng console; app tự chọn nếu chỉ có một. Đèn xanh báo app đã thấy adapter serial. Kết quả nhận diện switch xuất hiện trong **Nhật ký triển khai**.
 4. Chọn đúng cụm theo inventory rồi bấm **Nhận diện switch**. Chỉ tiếp tục khi PID, serial, IOS XE và cổng hiển thị đúng thiết bị đang cắm console. Nếu CLI đang ở `Switch>`, nhập enable secret vào ô che ký tự để app vào chế độ đọc; app cho thử tối đa ba lần và dừng trước cấu hình nếu switch từ chối.
@@ -29,9 +29,10 @@ P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN
 
 1. Kiểm tra inventory có đúng hai serial member, IP quản trị đúng thứ tự `.105`, `.106`, `.107`, và danh sách VLAN trunk đã duyệt.
 2. Nối console vào stack đã hình thành; nhận diện phải thấy đúng hai serial trong inventory và hai uplink của model. `C9300L-24P` dùng `Gi1/0/24` và `Gi2/0/24`. `C9300L-24T-4X` dùng `Te1/1/4` và `Te2/1/4`.
-3. Bấm **Xem cấu hình**, rà soát IP/gateway/VLAN/uplink; sau đó bấm **P2 · Áp cấu hình stack** và chọn **Xác nhận và gửi lệnh**.
-4. P2 kiểm tra P1 và chờ cả hai member Ready. Với pilot, P2 chỉ cấu hình `Te2/1/4` vào Po1, Rapid PVST và load-balance `src-dst-ip`. App chỉ lưu sau khi xác nhận cả hai uplink đã bundle, Po1 trunk đúng VLAN, và OOB/SSHv2 hoạt động. App kiểm tra `Vlan1000` up/up và ping gateway `10.17.196.1` trước khi lưu.
-5. Xác nhận từ mạng quản trị HYA rằng SSH tới IP quản trị của cụm truy cập được. IP `GigabitEthernet0/0` là OOB riêng.
+3. Bấm **Xem cấu hình P2**, rà soát IP, gateway, VLAN và uplink. Sau đó bấm **P2 · Áp cấu hình stack** và chọn **Xác nhận và gửi lệnh**.
+4. P2 kiểm tra P1 và yêu cầu member 1 Active, member 2 Standby, cả hai Ready. P2 thêm uplink member 2 vào Po1, áp Rapid PVST, cân bằng tải `src-dst-ip` và các thiết lập toàn cục từ mẫu `sw5d` gồm múi giờ VIE, dấu thời gian, bộ đệm log, tắt DNS lookup từ CLI, bật LLDP và tắt HTTP/HTTPS. Các interface và AAA từ `sw5d` nằm ngoài bộ mẫu.
+5. App chỉ lưu khi các thiết lập toàn cục, hai uplink LACP, trunk, OOB/SSHv2 và `Vlan1000` đều đạt. SVI phải up/up với IP đã cấp và ping được gateway `10.17.196.1`.
+6. Xác nhận từ mạng quản trị HYA rằng SSH tới IP quản trị của cụm truy cập được. IP `GigabitEthernet0/0` là OOB riêng.
 
 ### 4. C9500 StackWise Virtual
 
@@ -60,7 +61,7 @@ P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN
 
 ### 1. Prepare
 
-1. Open `HYA-Switch-Deploy.app` on macOS or `HYA-Switch-Deploy.exe` on Windows. The first-run interface is Vietnamese; select **English** in the top-right corner if needed.
+1. Open `HYA-Switch-Deploy.app` on macOS or `HYA-Switch-Deploy.exe` on Windows. Vietnamese is the default. Use **Language** to select English and **Appearance** to change the layout. For example, **Console** places the log next to the console controls, and **Handover** puts the verification controls first. The app remembers both choices.
 2. In **Inventory file** on the left, click **Choose file…** and open the HYA-approved inventory. The sample inventory is locked and cannot be deployed.
 3. Connect the USB console cable and click **Scan ports**. Select the correct console adapter if several ports appear; the app selects it automatically when there is only one. The green light indicates serial adapter detection. The device identification results appear in the **Deployment log**.
 4. Select the inventory cluster and click **Identify switch**. Continue only when PID, serial, IOS XE, and interfaces match the device connected to the console. If the CLI is at `Switch>`, enter the enable secret in the masked field so the app can enter privileged read mode; it allows up to three attempts and stops before configuration if the switch rejects it.
@@ -85,9 +86,10 @@ Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a tr
 
 1. Confirm inventory has exactly two member serials, the correct management address in `.105`, `.106`, `.107` order, and approved trunk VLANs.
 2. Connect the console to the formed stack. Identification must show both expected chassis serials and the two uplinks for the model. `C9300L-24P` uses `Gi1/0/24` and `Gi2/0/24`. `C9300L-24T-4X` uses `Te1/1/4` and `Te2/1/4`.
-3. Click **View configuration**, review IP/gateway/VLAN/uplinks, then click **P2 · Apply stack configuration** and select **Confirm and send**.
-4. Phase 2 verifies Phase 1 and checks that both members are Ready. On the pilot, it adds `Te2/1/4` to Po1 and applies Rapid PVST and `src-dst-ip` load balancing. The app saves after both uplinks bundle and the trunk, OOB, and SSHv2 checks pass. It also verifies that `Vlan1000` is up/up and reaches gateway `10.17.196.1` before saving.
-5. Confirm from the HYA management network that SSH to the cluster management address works. `GigabitEthernet0/0` is the separate OOB path.
+3. Select **View P2 plan** and review the IP, gateway, VLAN, and uplinks. Then select **P2 · Apply stack configuration** and **Confirm and send**.
+4. Phase 2 verifies Phase 1 and requires member 1 Active and member 2 Standby, both Ready. It adds the second uplink to Po1, applies Rapid PVST and `src-dst-ip` load balancing, and uses the global defaults from `sw5d` for the VIE time zone, timestamps, log buffer, CLI DNS lookup (off), LLDP (on), and HTTP/HTTPS (off). The template excludes the source switch's interfaces and AAA.
+5. The app saves only after the global settings, both LACP uplinks, trunk, OOB, SSHv2, and `Vlan1000` checks pass. The SVI must be up/up with its assigned address and reach gateway `10.17.196.1`.
+6. Confirm from the HYA management network that SSH to the cluster management address works. `GigabitEthernet0/0` is the separate OOB path.
 
 ### 4. C9500 StackWise Virtual
 

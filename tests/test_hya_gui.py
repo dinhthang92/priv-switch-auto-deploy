@@ -101,6 +101,37 @@ class DesktopWindowTests(unittest.TestCase):
                     load.assert_called_once_with(selected)
                 window.close()
 
+    def test_appearance_switch_keeps_selected_cluster_and_console_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp)
+            prefs = app_dir / "preferences.json"
+            prefs.write_text('{"language": "en"}', encoding="utf-8")
+            with (
+                patch.multiple(
+                    hya_gui.backend, APP_DATA_DIR=app_dir, DEFAULT_INVENTORY=app_dir / "inventory.json",
+                    STATE_FILE=app_dir / "deployment_state.json",
+                ),
+                patch.object(hya_gui.backend, "discover_ports", return_value=["/dev/pilot"]),
+            ):
+                window = hya_gui.MainWindow()
+                window.cluster_list.setCurrentRow(2)
+                window.output.setPlainText("P2 identification in progress")
+                self.assertIn("P2", window.cluster_details.text())
+                self.assertEqual(11, window.appearance_combo.count())
+                for index in range(window.appearance_combo.count()):
+                    window.appearance_combo.setCurrentIndex(index)
+                    style = hya_gui.APPEARANCES[window.appearance_combo.itemData(index)]
+                    self.assertEqual(window.inventory_rail, window.splitter.widget(int(style.rail_right)))
+                    self.assertEqual(window.panels[style.order[0]], window.deployment_layout.itemAt(0).widget())
+                    self.assertEqual("access-01", window.selected_cluster["id"])
+                    self.assertEqual("/dev/pilot", window.port_combo.currentText())
+                    self.assertEqual("P2 identification in progress", window.output.toPlainText())
+                window.close()
+                reopened = hya_gui.MainWindow()
+                self.assertEqual("recovery", reopened.appearance)
+                self.assertEqual("en", reopened.locale)
+                reopened.close()
+
     def test_confirmation_dialog_uses_clear_button_and_defaults_to_cancel(self):
         for locale, confirm_label, cancel_label in (
             ("vi", "Xác nhận và gửi lệnh", "Hủy"),
