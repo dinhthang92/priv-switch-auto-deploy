@@ -3,6 +3,7 @@ name: Test and package desktop app
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -29,6 +30,9 @@ jobs:
         run: python -m pip install -r requirements-build.txt
       - name: Run tests
         run: python -m unittest discover -s tests -v
+      - name: Verify release version
+        if: github.ref_type == 'tag'
+        run: python -c "import os, netdeploy; expected = 'v' + netdeploy.APP_VERSION; actual = os.environ['GITHUB_REF_NAME']; raise SystemExit(0 if expected == actual else 'Expected ' + expected + ', got ' + actual)"
       - name: Build macOS app
         if: runner.os == 'macOS'
         run: sh build_macos.sh
@@ -37,8 +41,67 @@ jobs:
         shell: pwsh
         run: .\build_windows.ps1
       - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
         with:
           name: NetDeploy-Console-${{ runner.os }}
           path: ${{ env.ARTIFACT_PATH }}
           if-no-files-found: error
           retention-days: 30
+
+      - name: Package macOS release
+        if: github.ref_type == 'tag' && runner.os == 'macOS'
+        run: |
+          mkdir -p release-assets
+          codesign --verify --deep --strict "$ARTIFACT_PATH"
+          ditto -c -k --sequesterRsrc --keepParent "$ARTIFACT_PATH" +            release-assets/NetDeploy-Console-macOS-arm64.zip
+          unzip -tq release-assets/NetDeploy-Console-macOS-arm64.zip
+
+      - name: Package Windows release
+        if: github.ref_type == 'tag' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release-assets
+          Compress-Archive -LiteralPath $env:ARTIFACT_PATH -DestinationPath release-assets/NetDeploy-Console-Windows-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: release-bundle-${{ runner.os }}
+          path: release-assets/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: test-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-bundle-*
+          merge-multiple: true
+          path: release-assets
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cp docs/NetDeploy-Console-Huong-dan.pdf release-assets/
+          cp inventory.example.json release-assets/
+          cd release-assets
+          test -s NetDeploy-Console-macOS-arm64.zip
+          test -s NetDeploy-Console-Windows-x64.zip
+          sha256sum ./*.zip ./*.pdf ./*.json > SHA256SUMS.txt
+          cd ..
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$notes" ]; then
+            set -- --notes-file "$notes"
+          else
+            set -- --generate-notes
+          fi
+          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag \
+            --title "NetDeploy Console $GITHUB_REF_NAME" "$@"
