@@ -1320,8 +1320,8 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     return "No RSA key pair is present" if self.calls < 30 else "Key name: Switch.hya.local\nKey Data: 123"
                 if command == "show ip ssh":
                     return "SSH Enabled - version 2.0"
-                if command == "show running-config | include ^switch 1 priority":
-                    return "switch 1 priority 15"
+                if command == "show switch":
+                    return "*1 Active 0000.0000.0001 15 V12 Ready"
                 if command.startswith("show running-config | include ^username"):
                     return "username hya-admin privilege 15 secret 9 HASHED"
                 if command == "show running-config | section line vty":
@@ -1330,8 +1330,8 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     return "line con 0\n login local"
                 if command == "show running-config | section ip ssh pubkey-chain":
                     return f"username hya-admin\n key-string {key_data}"
-                if command == "show running-config | section interface GigabitEthernet0/0":
-                    return "interface GigabitEthernet0/0\n ip address dhcp\n no shutdown"
+                if command == "show running-config interface GigabitEthernet0/0":
+                    return "interface GigabitEthernet0/0\n vrf forwarding Mgmt-vrf\n ip address dhcp"
                 return "OK"
 
             def close(self):
@@ -1417,8 +1417,8 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     return "Key name: Switch.hya.local"
                 if command == "show ip ssh":
                     return "SSH Enabled - version 2.0"
-                if command == "show running-config | include ^switch 1 priority":
-                    return "switch 1 priority 15"
+                if command == "show switch":
+                    return "*1 Active 0000.0000.0001 15 V12 Ready"
                 if command.startswith("show running-config | include ^username"):
                     return f"username {username} privilege 15 secret 9 HASHED"
                 if command == "show running-config | section line vty":
@@ -1427,8 +1427,8 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     return "line con 0\n login local"
                 if command == "show running-config | section ip ssh pubkey-chain":
                     return f"username {username}\n key-hash ssh-ed25519 {fingerprint}"
-                if command == "show running-config | section interface GigabitEthernet0/0":
-                    return "interface GigabitEthernet0/0\n ip address dhcp\n no shutdown"
+                if command == "show running-config interface GigabitEthernet0/0":
+                    return "interface GigabitEthernet0/0\n vrf forwarding Mgmt-vrf\n ip address dhcp"
                 return "OK"
 
             def close(self):
@@ -1489,7 +1489,6 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     "show ip ssh": "SSH Enabled - version 2.0",
                     "show running-config | section line vty": "line vty 0 15\n login local\n transport input ssh",
                     "show running-config | section line con 0": "line con 0\n login local",
-                    "show running-config | include ^switch 1 priority": "switch 1 priority 15",
                     "show running-config | section ip ssh pubkey-chain": "username hya-admin\n key-string AAAA",
                 }.get(command, "OK")
 

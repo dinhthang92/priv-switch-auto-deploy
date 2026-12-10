@@ -634,6 +634,18 @@ def access_member_preconfig_plan(
     ]
 
 
+MEMBER_ONE_PRIORITY_15 = r"(?im)^[ \t]*\*?[ \t]*1[ \t]+Active[ \t]+[\da-f.]+[ \t]+15[ \t]+\S+[ \t]+Ready[ \t]*$"
+
+
+def oob_dhcp_configured(output: str) -> bool:
+    return (
+        bool(re.search(r"(?im)^interface GigabitEthernet0/0[ \t]*$", output))
+        and bool(re.search(r"(?im)^[ \t]+vrf forwarding Mgmt-vrf[ \t]*$", output))
+        and bool(re.search(r"(?im)^[ \t]+ip address dhcp[ \t]*$", output))
+        and not re.search(r"(?im)^[ \t]+shutdown[ \t]*$", output)
+    )
+
+
 def vty_local_ssh_configured(output: str) -> bool:
     """Require local SSH login on every VTY from 0 through 15, including split IOS blocks."""
     headers = list(re.finditer(r"(?im)^\s*line\s+vty\s+(\d+)\s+(\d+)\s*$", output))
@@ -1517,6 +1529,62 @@ def run_preflight(
         console.close()
 
 
+def check_access_member_config(
+    console: SerialConsole, username: str, key_spec: dict[str, str], steps: list[str],
+) -> list[str]:
+    """Verify the running configuration before saving it."""
+    checks = [
+        ("show ip ssh", lambda out: bool(re.search(r"(?i)SSH Enabled\s*-\s*version 2(?:\.0)?", out)), "SSHv2"),
+        ("show switch", lambda out: bool(re.search(MEMBER_ONE_PRIORITY_15, out)), "switch priority 15"),
+        (f"show running-config | include ^username {re.escape(username)} ", lambda out: bool(re.search(rf"(?m)^username {re.escape(username)} privilege 15 (?:secret|password)\b", out)), "local user privilege 15"),
+        ("show running-config | section line vty", vty_local_ssh_configured, "VTY local/SSH"),
+        ("show running-config | section line con 0", lambda out: bool(re.search(r"(?im)^line con(?:sole)? 0\s*$", out) and re.search(r"(?im)^\s*login local\s*$", out)), "console local login"),
+        (
+            "show running-config | section ip ssh pubkey-chain",
+            lambda out: ssh_key_configured(out, username, key_spec),
+            "SSH public key",
+        ),
+        ("show running-config interface GigabitEthernet0/0", oob_dhcp_configured, "OOB DHCP configuration"),
+        ("show crypto key mypubkey rsa", lambda out: bool(re.search(r"(?i)(?:Key name\s*:|Key label\s*:|Key pair was generated|Key Data\s*:)", out)), "RSA host key"),
+    ]
+    failed_checks: list[str] = []
+    for command, validate, label in checks:
+        output = console.command(command)
+        steps.append(f"Đọc lại: {label}")
+        if not validate(output):
+            failed_checks.append(label)
+    return failed_checks
+
+
+def save_verified_access_member(
+    console: SerialConsole, cluster: dict[str, Any], port: str,
+    current: DeviceFacts, steps: list[str],
+    progress_callback: Callable[[str], None] | None = None,
+) -> Path:
+    console.command("write memory", timeout=60, progress_label="Lưu cấu hình đã kiểm tra")
+    steps.append("Lưu running-config vào startup-config")
+    state = load_state()
+    cluster_state = state["clusters"].setdefault(cluster["id"], {})
+    cluster_state["access_member_preconfig"] = {
+        "serial": current.serials[0],
+        "model": current.pid,
+        "ios_xe": current.ios_xe,
+        "saved_at_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    save_state(state)
+    outcome = "preconfig_completed"
+    report_errors: list[str] = []
+    # The OOB link may not be connected yet. Report this clearly without exposing secrets.
+    refreshed = collect_facts(console, cluster)
+    if not refreshed.oob_ip or refreshed.oob_up_up is not True:
+        outcome = "preconfig_saved_oob_pending"
+        report_errors.append("Đã lưu cấu hình; cổng OOB chưa nhận IP DHCP up/up để thử SSH từ mạng.")
+    report = save_report(cluster, port, refreshed, report_errors, outcome, steps)
+    if progress_callback:
+        progress_callback("Pre-config member đã được đọc lại và lưu; báo cáo không chứa mật khẩu hay public key.")
+    return report
+
+
 def preconfigure_access_member(
     cluster: dict[str, Any], facts: DeviceFacts, port: str, username: str,
     domain_name: str, public_key: str, confirmation: str | None = None,
@@ -1632,26 +1700,7 @@ def preconfigure_access_member(
             )
             safe_steps.append(label)
 
-        checks = [
-            ("show ip ssh", lambda out: bool(re.search(r"(?i)SSH Enabled\s*-\s*version 2(?:\.0)?", out)), "SSHv2"),
-            (f"show running-config | include ^switch 1 priority", lambda out: bool(re.search(r"(?m)^switch 1 priority 15\s*$", out)), "switch priority 15"),
-            (f"show running-config | include ^username {re.escape(username)} ", lambda out: bool(re.search(rf"(?m)^username {re.escape(username)} privilege 15 (?:secret|password)\b", out)), "local user privilege 15"),
-            ("show running-config | section line vty", vty_local_ssh_configured, "VTY local/SSH"),
-            ("show running-config | section line con 0", lambda out: bool(re.search(r"(?im)^line con(?:sole)? 0\s*$", out) and re.search(r"(?im)^\s*login local\s*$", out)), "console local login"),
-            (
-                "show running-config | section ip ssh pubkey-chain",
-                lambda out: ssh_key_configured(out, username, key_spec),
-                "SSH public key",
-            ),
-            ("show running-config | section interface GigabitEthernet0/0", lambda out: bool(re.search(r"(?im)^\s*ip address dhcp\s*$", out) and re.search(r"(?im)^\s*no shutdown\s*$", out)), "OOB DHCP configuration"),
-            ("show crypto key mypubkey rsa", lambda out: bool(re.search(r"(?i)(?:Key name\s*:|Key label\s*:|Key pair was generated|Key Data\s*:)", out)), "RSA host key"),
-        ]
-        failed_checks: list[str] = []
-        for command, validate, label in checks:
-            output = console.command(command)
-            safe_steps.append(f"Đọc lại: {label}")
-            if not validate(output):
-                failed_checks.append(label)
+        failed_checks = check_access_member_config(console, username, key_spec, safe_steps)
         if failed_checks:
             report = save_report(
                 cluster, port, current, ["Read-back chưa xác nhận: " + ", ".join(failed_checks)],
@@ -1659,28 +1708,7 @@ def preconfigure_access_member(
             )
             return report
 
-        console.command("write memory", timeout=60, progress_label="Lưu cấu hình đã kiểm tra")
-        safe_steps.append("Lưu running-config vào startup-config")
-        state = load_state()
-        cluster_state = state["clusters"].setdefault(cluster["id"], {})
-        cluster_state["access_member_preconfig"] = {
-            "serial": current.serials[0],
-            "model": current.pid,
-            "ios_xe": current.ios_xe,
-            "saved_at_utc": datetime.now(timezone.utc).isoformat(),
-        }
-        save_state(state)
-        outcome = "preconfig_completed"
-        report_errors: list[str] = []
-        # The OOB link may not be connected yet. Report this clearly without exposing secrets.
-        refreshed = collect_facts(console, cluster)
-        if not refreshed.oob_ip or refreshed.oob_up_up is not True:
-            outcome = "preconfig_saved_oob_pending"
-            report_errors.append("Đã lưu cấu hình; cổng OOB chưa nhận IP DHCP up/up để thử SSH từ mạng.")
-        report = save_report(cluster, port, refreshed, report_errors, outcome, safe_steps)
-        if progress_callback:
-            progress_callback("Pre-config member đã được đọc lại và lưu; báo cáo không chứa mật khẩu hay public key.")
-        return report
+        return save_verified_access_member(console, cluster, port, current, safe_steps, progress_callback)
     except AppError as exc:
         report = save_report(cluster, port, current or facts, [str(exc)], "preconfig_failed", safe_steps)
         raise AppError(f"{exc}\nBáo cáo: {report}") from exc
@@ -1712,12 +1740,11 @@ def reload_and_verify_access_member(
         if validation or before.serials != [serial]:
             raise AppError("Không reload vì serial/model hiện tại không khớp pre-config đã lưu.")
         checks = (
-            ("show switch", r"(?im)^\s*\*?\s*1\s+Active\b[^\n]*\bReady\s*$", "Switch 1 Active/Ready"),
+            ("show switch", MEMBER_ONE_PRIORITY_15, "Switch 1 Active/Ready, priority 15"),
             ("show ip ssh", r"(?i)SSH Enabled\s*-\s*version 2(?:\.0)?", "SSHv2"),
             ("show running-config | section line vty", None, "VTY local/SSH"),
             ("show running-config | section line con 0", r"(?im)^line con(?:sole)? 0\s*$.*?^\s*login local\s*$", "Console local login"),
-            ("show running-config | include ^switch 1 priority", r"(?m)^switch 1 priority 15\s*$", "Priority 15"),
-            ("show running-config | section ip ssh pubkey-chain", r"(?im)^\s*username\s+\S+\s*$.*?^\s*key-string\s+\S+", "SSH public key present"),
+            ("show running-config | section ip ssh pubkey-chain", r"(?im)^\s*username\s+\S+\s*$.*?^\s*(?:key-string|key-hash)\s+\S+", "SSH public key present"),
         )
         failed: list[str] = []
         for command, pattern, label in checks:

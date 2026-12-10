@@ -1390,7 +1390,6 @@ class MainWindow(QMainWindow):
         def done(report):
             self.last_report = report
             self.report_button.setEnabled(True)
-            self._log(self.t("preconfig_done", report=report))
             try:
                 data = json.loads(report.read_text(encoding="utf-8"))
                 outcome = data.get("outcome")
@@ -1398,10 +1397,15 @@ class MainWindow(QMainWindow):
                     self._log(f"  • {self._translate_backend_text(error)}")
             except (OSError, json.JSONDecodeError, AttributeError):
                 outcome = None
-            self._set_status(
-                self.t("preconfig_saved_warning")
-                if outcome == "preconfig_saved_oob_pending" else self.t("status_preconfig_done")
-            )
+            if outcome in {"preconfig_completed", "preconfig_saved_oob_pending"}:
+                self._log(self.t("preconfig_done", report=report))
+                self._set_status(self.t(
+                    "preconfig_saved_warning" if outcome == "preconfig_saved_oob_pending"
+                    else "status_preconfig_done"
+                ))
+            else:
+                self._log(self.t("report_path", path=report))
+                self._set_status(self.t("status_verify_failed"))
             self._update_action_visibility()
 
         # Forget the dialog's public-key text as soon as the worker has copied the in-memory value.
