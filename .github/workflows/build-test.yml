@@ -6,6 +6,14 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to publish
+        type: string
+        required: false
+
+env:
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
 
 permissions:
   contents: read
@@ -15,14 +23,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            artifact: dist/NetDeploy-Console.app
+          - os: windows-latest
+            artifact: dist/NetDeploy-Console.exe
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
-      ARTIFACT_PATH: ${{ runner.os == 'macOS' && 'dist/NetDeploy-Console.app' || 'dist/NetDeploy-Console.exe' }}
+      ARTIFACT_PATH: ${{ matrix.artifact }}
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -31,8 +45,8 @@ jobs:
       - name: Run tests
         run: python -m unittest discover -s tests -v
       - name: Verify release version
-        if: github.ref_type == 'tag'
-        run: python -c "import os, netdeploy; expected = 'v' + netdeploy.APP_VERSION; actual = os.environ['GITHUB_REF_NAME']; raise SystemExit(0 if expected == actual else 'Expected ' + expected + ', got ' + actual)"
+        if: env.RELEASE_TAG != ''
+        run: python -c "import os, netdeploy; expected = 'v' + netdeploy.APP_VERSION; actual = os.environ['RELEASE_TAG']; raise SystemExit(0 if expected == actual else 'Expected ' + expected + ', got ' + actual)"
       - name: Build macOS app
         if: runner.os == 'macOS'
         run: sh build_macos.sh
@@ -41,7 +55,7 @@ jobs:
         shell: pwsh
         run: .\build_windows.ps1
       - uses: actions/upload-artifact@v4
-        if: github.ref_type != 'tag'
+        if: env.RELEASE_TAG == ''
         with:
           name: NetDeploy-Console-${{ runner.os }}
           path: ${{ env.ARTIFACT_PATH }}
@@ -49,7 +63,7 @@ jobs:
           retention-days: 30
 
       - name: Package macOS release
-        if: github.ref_type == 'tag' && runner.os == 'macOS'
+        if: env.RELEASE_TAG != '' && runner.os == 'macOS'
         run: |
           mkdir -p release-assets
           codesign --verify --deep --strict "$ARTIFACT_PATH"
@@ -57,21 +71,21 @@ jobs:
           unzip -tq release-assets/NetDeploy-Console-macOS-arm64.zip
 
       - name: Package Windows release
-        if: github.ref_type == 'tag' && runner.os == 'Windows'
+        if: env.RELEASE_TAG != '' && runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path release-assets
           Compress-Archive -LiteralPath $env:ARTIFACT_PATH -DestinationPath release-assets/NetDeploy-Console-Windows-x64.zip
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_type == 'tag'
+        if: env.RELEASE_TAG != ''
         with:
           name: release-bundle-${{ runner.os }}
           path: release-assets/*.zip
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.release_tag != ''
     needs: test-and-build
     runs-on: ubuntu-latest
     permissions:
@@ -79,6 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_TAG }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -97,11 +112,11 @@ jobs:
           test -s NetDeploy-Console-Windows-x64.zip
           sha256sum ./*.zip ./*.pdf ./*.json > SHA256SUMS.txt
           cd ..
-          notes="docs/releases/$GITHUB_REF_NAME.md"
+          notes="docs/releases/$RELEASE_TAG.md"
           if [ -f "$notes" ]; then
             set -- --notes-file "$notes"
           else
             set -- --generate-notes
           fi
-          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag \
-            --title "NetDeploy Console $GITHUB_REF_NAME" "$@"
+          gh release create "$RELEASE_TAG" release-assets/* --verify-tag \
+            --title "NetDeploy Console $RELEASE_TAG" "$@"
