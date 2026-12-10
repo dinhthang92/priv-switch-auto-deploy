@@ -72,6 +72,11 @@ PROMPT_RE = re.compile(
     r"(?P<mark>[>#])[ \t\n]*\Z",
     re.I,
 )
+IOS_SYSLOG_LINE_RE = re.compile(
+    r"[ \t]*(?:\*?(?:[A-Za-z]{3}[ \t]+\d{1,2}[ \t]+)?"
+    r"\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[ \t]+[A-Za-z0-9+_-]+)?\s*:[ \t]*)?"
+    r"%[A-Z][A-Z0-9_-]*-[0-7]-[A-Z0-9_]+:[^\n]*"
+)
 ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
 AUTH_RE = re.compile(r"(?i)(username|login|password)\s*:\s*$")
 CLI_ERROR_RE = re.compile(
@@ -821,6 +826,14 @@ class SerialConsole:
             chunk = self.serial.read(waiting)
             chunks.extend(chunk)
             text = self._normalize_console_text(chunks).rstrip()
+            if not chunk:
+                # Asynchronous IOS syslog can arrive after a valid CLI prompt.
+                lines = text.split("\n")
+                while lines and IOS_SYSLOG_LINE_RE.fullmatch(lines[-1]):
+                    lines.pop()
+                    while lines and not lines[-1].strip():
+                        lines.pop()
+                text = "\n".join(lines).rstrip()
             if re.search(r"(?i)press\s+return\s+to\s+get\s+started", text):
                 return text, "wake"
             if re.search(

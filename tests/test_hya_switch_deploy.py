@@ -842,6 +842,19 @@ class SerialConsoleTests(unittest.TestCase):
         )
         self.assertEqual(2, console.input_provider.call_count)
 
+    def test_console_accepts_prompt_followed_by_asynchronous_ios_syslog(self):
+        raw = (
+            b"show version\r\nModel number: C9300L-24T-4X\r\nSwitch#\r\n"
+            b"*Dec 10 08:59:01.123: %SYS-5-CONFIG_I: Configured from console by console\r\n"
+        )
+        console = object.__new__(app.SerialConsole)
+        console.serial = Mock(in_waiting=0)
+        console.serial.read.side_effect = [raw, b""]
+        response, state = console._read_until_state(timeout=1)
+        self.assertEqual("prompt", state)
+        self.assertEqual("privileged", console._prompt_mode(response))
+        self.assertIn("Model number: C9300L-24T-4X", response)
+
     def test_first_boot_secret_mismatch_sends_no_secret(self):
         class FakeSerial:
             def __init__(self):
