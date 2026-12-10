@@ -113,6 +113,13 @@ jobs:
           sha256sum ./*.zip ./*.pdf ./*.json > SHA256SUMS.txt
           cd ..
           notes="docs/releases/$RELEASE_TAG.md"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+            if [ -f "$notes" ]; then
+              gh release edit "$RELEASE_TAG" --notes-file "$notes"
+            fi
+            exit 0
+          fi
           if [ -f "$notes" ]; then
             set -- --notes-file "$notes"
           else
