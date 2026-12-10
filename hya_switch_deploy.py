@@ -67,7 +67,8 @@ IOS_IFACE_RE = re.compile(
 )
 PROMPT_RE = re.compile(
     r"(?:^|\n)[ \t]*[A-Za-z0-9][A-Za-z0-9_.-]{0,99}"
-    r"(?P<mode>\(config(?:-[\w.-]+)?\))?(?P<mark>[>#])[ \t\n]*\Z",
+    r"(?P<mode>\((?:config(?:-[\w.-]+)?|conf-ssh-pubkey(?:-[\w.-]+)?)\))?"
+    r"(?P<mark>[>#])[ \t\n]*\Z",
     re.I,
 )
 ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")

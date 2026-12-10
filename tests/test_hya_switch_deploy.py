@@ -391,6 +391,8 @@ class SerialConsoleTests(unittest.TestCase):
             ("Switch(config-if)#", "config"),
             ("Switch(config-line)#", "config"),
             ("Switch(config-ssh-pubkey-user)#", "config"),
+            ("Switch(conf-ssh-pubkey)#", "config"),
+            ("Switch(conf-ssh-pubkey-user)#", "config"),
             ("##############", None),
             ("Switch#   Role    Mac Address     Priority", None),
         ):
