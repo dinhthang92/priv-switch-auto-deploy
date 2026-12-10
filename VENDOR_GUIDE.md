@@ -5,9 +5,9 @@
 ### 1. Chuẩn bị
 
 1. Mở `HYA-Switch-Deploy.app` trên macOS hoặc `HYA-Switch-Deploy.exe` trên Windows. App dùng giao diện Tiếng Việt lần đầu; đổi sang **English** ở góc trên phải nếu cần.
-2. Mở inventory HYA đã duyệt. File inventory mẫu được khóa và không thể triển khai.
-3. Cắm cáp USB-console, mở app, bấm **Quét cổng**. Nếu có nhiều cổng, chọn đúng cổng console; app tự chọn nếu chỉ có một.
-4. Chọn đúng cụm theo inventory rồi bấm **Nhận diện & kiểm tra**. Chỉ tiếp tục khi PID, serial, IOS XE và cổng hiển thị đúng thiết bị đang cắm console. Nếu CLI đang ở `Switch>`, nhập enable secret vào ô che ký tự để app vào chế độ đọc; app cho thử tối đa ba lần và dừng trước cấu hình nếu switch từ chối.
+2. Trong mục **Tệp inventory** ở cột trái, bấm **Chọn file…** và mở inventory HYA đã duyệt. File inventory mẫu được khóa và không thể triển khai.
+3. Cắm cáp USB-console rồi bấm **Quét cổng**. Nếu có nhiều cổng, chọn đúng cổng console; app tự chọn nếu chỉ có một. Đèn xanh báo app đã thấy adapter serial. Kết quả nhận diện switch xuất hiện trong **Nhật ký triển khai**.
+4. Chọn đúng cụm theo inventory rồi bấm **Nhận diện switch**. Chỉ tiếp tục khi PID, serial, IOS XE và cổng hiển thị đúng thiết bị đang cắm console. Nếu CLI đang ở `Switch>`, nhập enable secret vào ô che ký tự để app vào chế độ đọc; app cho thử tối đa ba lần và dừng trước cấu hình nếu switch từ chối.
 
 Không nhập mật khẩu vào inventory. Không gửi SSH private key cho app hoặc qua chat. App nhận public key dạng `.pub` hoặc Cisco key-hash. Với key-hash, nhập cả loại và fingerprint, ví dụ `ssh-ed25519 <fingerprint>`; không nhập fingerprint trần. IOS XE 17.16.1 trở lên trên C9300 hỗ trợ key-hash Ed25519.
 
@@ -15,12 +15,12 @@ Không nhập mật khẩu vào inventory. Không gửi SSH private key cho app 
 
 Dùng luồng này khi `C9300L-24P` đang chạy độc lập, trước khi ghép member thứ hai vào stack.
 
-1. Chọn cụm access và chạy **Nhận diện & kiểm tra**. Nút **Pre-config member đầu** chỉ bật khi nhận diện chính xác một chassis `C9300L-24P`.
-2. Bấm **Pre-config member đầu**. Nhập username local gắn với key, domain SSH do HYA duyệt và một dòng OpenSSH `.pub` (`ssh-ed25519 <base64> ...`) hoặc Cisco key-hash (`ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`). Key-hash phải khớp username được cấp; fingerprint trần không đủ vì thiếu loại key. IOS XE cũ hơn 17.16.1 cần dùng RSA.
+1. Chọn cụm access và chạy **Nhận diện switch**. Nút **P1 · Chuẩn bị member đầu** chỉ bật khi nhận diện chính xác một chassis `C9300L-24P`.
+2. Bấm **P1 · Chuẩn bị member đầu**. Nhập username local gắn với key, domain SSH do HYA duyệt và một dòng OpenSSH `.pub` (`ssh-ed25519 <base64> ...`) hoặc Cisco key-hash (`ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`). Key-hash phải khớp username được cấp; fingerprint trần không đủ vì thiếu loại key. IOS XE cũ hơn 17.16.1 cần dùng RSA.
 3. Rà soát plan: secret và public key được che trong màn hình lệnh. Bấm **Xác nhận và gửi lệnh** trong hộp thoại có PID/serial; không cần tự gõ mã xác nhận.
 4. Nếu switch hiện hỏi enable secret trong lần khởi động đầu, nhập secret mới hai lần vào hai ô che ký tự. Với Catalyst 9300 IOS XE 17.7+, secret cần 10–32 ký tự gồm chữ hoa, chữ thường và chữ số, không chứa từ `cisco`. App cho thử tối đa ba lần nếu nhập xác nhận không trùng hoặc IOS XE yêu cầu nhập lại. Nếu chạy lại và switch đang ở prompt `Confirm enable secret`, nhập lại chính secret đó một lần vào ô che ký tự để tiếp tục. App tự gửi Return khi IOS XE hiện `Press RETURN to get started`, xử lý initial configuration và kết thúc autoinstall trước khi vào CLI. Tiếp theo nhập mật khẩu user local mới hai lần. Hai giá trị không được lưu vào máy, inventory, nhật ký hoặc báo cáo.
 5. App đặt `switch 1 priority 15` tại privileged EXEC (`Switch#`) trước khi vào `configure terminal`. App tạo RSA host key 2048-bit nếu switch chưa có key; khi IOS XE hỏi modulus, app nhập `2048`, và nếu switch hỏi thay key đã có thì app trả lời `no`. App tiếp tục cấu hình member, đọc lại SSHv2, RSA host key, user, public key, VTY/console login, OOB DHCP và switch priority 15. Chỉ khi read-back đạt app mới lưu `running-config` vào `startup-config`.
-6. Sau khi đã xem kết quả lưu, bấm **Reload & kiểm tra lại**, xác nhận switch serial đúng trong hộp thoại và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
+6. Sau khi đã xem kết quả lưu, bấm **Khởi động lại và kiểm tra**, xác nhận switch serial đúng trong hộp thoại và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
 7. Xem báo cáo post-reload. Nếu OOB đã nhận DHCP và host key của switch đã được HYA xác minh trong `known_hosts` trên máy vendor, bấm **Kiểm tra đăng nhập SSH OOB** để thử đăng nhập thật.
 
 P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN trong inventory và thêm uplink member 1 bằng LACP active. Sau khi ghép member thứ hai, P2 kiểm tra uplink P1, thêm uplink member 2 vào cùng nhóm và áp cấu hình mẫu. Với pilot `C9300L-24T-4X`, P1 đặt IP quản trị trên `Vlan1000`, gateway `10.17.196.1`. Po1 của pilot chỉ mang VLAN 1000. Với `C9300L-24P`, IP quản trị trên `Vlan1000` được đặt ở P2.
@@ -61,9 +61,9 @@ P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN
 ### 1. Prepare
 
 1. Open `HYA-Switch-Deploy.app` on macOS or `HYA-Switch-Deploy.exe` on Windows. The first-run interface is Vietnamese; select **English** in the top-right corner if needed.
-2. Load the HYA-approved inventory. The sample inventory is locked and cannot be deployed.
-3. Connect the USB console cable and click **Scan ports**. Select the correct console adapter if several ports appear; the app selects it automatically when there is only one.
-4. Select the inventory cluster and click **Identify & check**. Continue only when PID, serial, IOS XE, and interfaces match the device connected to the console. If the CLI is at `Switch>`, enter the enable secret in the masked field so the app can enter privileged read mode; it allows up to three attempts and stops before configuration if the switch rejects it.
+2. In **Inventory file** on the left, click **Choose file…** and open the HYA-approved inventory. The sample inventory is locked and cannot be deployed.
+3. Connect the USB console cable and click **Scan ports**. Select the correct console adapter if several ports appear; the app selects it automatically when there is only one. The green light indicates serial adapter detection. The device identification results appear in the **Deployment log**.
+4. Select the inventory cluster and click **Identify switch**. Continue only when PID, serial, IOS XE, and interfaces match the device connected to the console. If the CLI is at `Switch>`, enter the enable secret in the masked field so the app can enter privileged read mode; it allows up to three attempts and stops before configuration if the switch rejects it.
 
 Do not put passwords in inventory. Never provide an SSH private key to the app or through chat. The app accepts an OpenSSH `.pub` key or a Cisco key-hash. For a key-hash, include its type and fingerprint, such as `ssh-ed25519 <fingerprint>`; do not enter a bare fingerprint. Catalyst 9300 IOS XE 17.16.1 and later supports Ed25519 key hashes.
 
@@ -71,12 +71,12 @@ Do not put passwords in inventory. Never provide an SSH private key to the app o
 
 Use this workflow while the `C9300L-24P` is standalone, before adding the second stack member.
 
-1. Select the access cluster and run **Identify & check**. **Pre-config first member** is enabled only after the app identifies exactly one `C9300L-24P` chassis.
-2. Click **Pre-config first member**. Enter the local username associated with the key, the HYA-approved SSH domain, and either an OpenSSH `.pub` line (`ssh-ed25519 <base64> ...`) or Cisco key-hash (`ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`). A key-hash must match the approved username and include its algorithm; a bare fingerprint is incomplete. IOS XE releases earlier than 17.16.1 require RSA.
+1. Select the access cluster and run **Identify switch**. **P1 · Pre-config first member** is enabled only after the app identifies exactly one `C9300L-24P` chassis.
+2. Click **P1 · Pre-config first member**. Enter the local username associated with the key, the HYA-approved SSH domain, and either an OpenSSH `.pub` line (`ssh-ed25519 <base64> ...`) or Cisco key-hash (`ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`). A key-hash must match the approved username and include its algorithm; a bare fingerprint is incomplete. IOS XE releases earlier than 17.16.1 require RSA.
 3. Review the plan. The secret and public key are redacted in the command preview. Click **Confirm and send** in the dialog that identifies the PID and serial; you do not need to type a confirmation token.
 4. If first boot asks for an enable secret, enter it twice in the masked fields. On Catalyst 9300 IOS XE 17.7+, it must be 10–32 characters with uppercase, lowercase, and a digit, and cannot contain `cisco`. The app allows up to three attempts if the confirmation does not match or IOS XE asks for another entry. If you retry and the switch is at `Confirm enable secret`, enter the same secret once in the masked field to resume. The app presses Return when IOS XE shows `Press RETURN to get started` and handles the initial-configuration and autoinstall prompts before entering the CLI. Then enter the new local-user password twice. These values are not saved to the computer, inventory, activity log, or report.
 5. The app runs `switch 1 priority 15` at privileged EXEC (`Switch#`) before entering `configure terminal`. If the switch has no RSA host key, the app creates a 2048-bit key. It enters `2048` at the IOS XE modulus prompt and answers `no` if asked to replace an existing key. The app then configures the member and reads back SSHv2, RSA host key, user, public key, VTY/console login, OOB DHCP, and switch priority 15. It saves the running configuration to startup configuration only after the read-back checks pass.
-6. After reviewing the saved result, click **Reload & recheck member**, confirm the switch serial in the dialog, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
+6. After reviewing the saved result, click **Reload and recheck member**, confirm the switch serial in the dialog, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
 7. Review the post-reload report. If OOB received DHCP and HYA verified the switch host key in the vendor computer’s `known_hosts`, click **Test OOB SSH login** to test a real login.
 
 Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a trunk for the inventory VLANs and adds the first member uplink with LACP active. After the second member joins, Phase 2 checks the first uplink, adds the second member uplink to the group, and applies the access template. On the `C9300L-24T-4X` pilot, Phase 1 also configures the `Vlan1000` management SVI with gateway `10.17.196.1`. Pilot Po1 carries only VLAN 1000. On `C9300L-24P`, the `Vlan1000` management IP is configured in Phase 2.

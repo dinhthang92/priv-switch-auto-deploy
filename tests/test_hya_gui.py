@@ -31,7 +31,7 @@ class DesktopWindowTests(unittest.TestCase):
                 self.qt_app.processEvents()
                 self.assertTrue(window.isVisible())
                 self.assertEqual("vi", window.locale)
-                self.assertEqual("Nhận diện & kiểm tra", window.preflight_button.text())
+                self.assertEqual("Nhận diện switch", window.preflight_button.text())
                 self.assertEqual("Kiểm tra đăng nhập SSH OOB", window.verify_ssh_button.text())
                 window.cluster_list.setCurrentRow(2)
                 self.qt_app.processEvents()
@@ -56,10 +56,10 @@ class DesktopWindowTests(unittest.TestCase):
                 window.language_combo.setCurrentIndex(window.language_combo.findData("en"))
                 self.qt_app.processEvents()
                 self.assertEqual("en", window.locale)
-                self.assertEqual("Identify & check", window.preflight_button.text())
+                self.assertEqual("Identify switch", window.preflight_button.text())
                 self.assertEqual("Test OOB SSH login", window.verify_ssh_button.text())
-                self.assertEqual("Pre-config first member", window.preconfig_button.text())
-                self.assertEqual("Reload & recheck member", window.reload_member_button.text())
+                self.assertEqual("P1 · Pre-config first member", window.preconfig_button.text())
+                self.assertEqual("Reload and recheck member", window.reload_member_button.text())
                 self.assertEqual(
                     "Both switches do not have both profile SVL ports Up/Ready.",
                     window._translate_backend_text(
@@ -72,6 +72,33 @@ class DesktopWindowTests(unittest.TestCase):
                         "Chassis FOC1234 đã stage khác IOS XE; đồng bộ cặp trước khi stage chassis này."
                     ),
                 )
+                window.close()
+
+    def test_inventory_picker_and_reload_use_selected_full_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp)
+            default = app_dir / "inventory.json"
+            with (
+                patch.multiple(
+                    hya_gui.backend, APP_DATA_DIR=app_dir, DEFAULT_INVENTORY=default,
+                    STATE_FILE=app_dir / "deployment_state.json",
+                ),
+                patch.object(hya_gui.backend, "discover_ports", return_value=[]),
+            ):
+                window = hya_gui.MainWindow()
+                selected = app_dir / "vendor" / "pilot.json"
+                selected.parent.mkdir()
+                selected.write_bytes(default.read_bytes())
+                with patch.object(
+                    hya_gui.QFileDialog, "getOpenFileName", return_value=(str(selected), "")
+                ):
+                    window.browse_button.click()
+
+                self.assertEqual("pilot.json", window.inventory_path.text())
+                self.assertEqual(str(selected), window.inventory_path.toolTip())
+                with patch.object(hya_gui.backend, "load_inventory", wraps=hya_gui.backend.load_inventory) as load:
+                    window.reload_button.click()
+                    load.assert_called_once_with(selected)
                 window.close()
 
     def test_confirmation_dialog_uses_clear_button_and_defaults_to_cancel(self):

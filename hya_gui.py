@@ -11,13 +11,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QUrl, Qt, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QFont
+from PySide6.QtCore import QObject, QPoint, QRunnable, QThreadPool, QUrl, Qt, Signal, Slot
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QPainter, QPen, QPolygon
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QGridLayout,
     QFileDialog,
     QFrame,
     QFormLayout,
@@ -30,6 +31,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSplitter,
+    QStyle,
+    QStyleOptionComboBox,
     QVBoxLayout,
     QWidget,
     QInputDialog,
@@ -41,24 +44,24 @@ import hya_switch_deploy as backend
 LANG = {
     "vi": {
         "title": "HYA Switch Deploy",
-        "subtitle": "Nhận diện switch · duyệt cấu hình · triển khai theo cụm",
-        "inventory": "INVENTORY",
+        "subtitle": "Triển khai switch Cisco qua console",
+        "inventory": "Tệp inventory",
         "choose_file": "Chọn file…",
         "reload": "Tải lại",
-        "choose_cluster": "1 · Chọn cụm",
+        "choose_cluster": "Cụm switch",
         "no_cluster": "Chưa chọn cụm",
         "cluster_hint": "Chọn một cụm trong inventory để xem model và địa chỉ được cấp.",
-        "console": "2 · Cổng console",
+        "console": "Cổng console",
         "scan_ports": "Quét cổng",
-        "identify": "Nhận diện & kiểm tra",
+        "identify": "Nhận diện switch",
         "port_hint": "Nếu chỉ có một cổng, app tự chọn. Khi có nhiều cổng, chọn đúng adapter console.",
-        "actions": "3 · Xem và thao tác",
+        "actions": "Cấu hình",
         "view_config": "Xem cấu hình",
         "apply_access": "P2 · Áp cấu hình stack",
-        "preconfig_member": "Pre-config member đầu",
+        "preconfig_member": "P1 · Chuẩn bị member đầu",
         "stage_svl": "Stage SVL",
-        "results": "Kết quả và nhật ký",
-        "handover_checks": "4 · Nghiệm thu",
+        "results": "Nhật ký triển khai",
+        "handover_checks": "Nghiệm thu",
         "verify_svl": "Kiểm tra SVL sau reboot",
         "verify_ssh": "Kiểm tra đăng nhập SSH OOB",
         "verify_svl_busy": "Đang kiểm tra cặp StackWise Virtual",
@@ -71,17 +74,18 @@ LANG = {
         "verification_report": "Báo cáo nghiệm thu: {path}",
         "open_report": "Mở báo cáo",
         "output_hint": "Kết quả nhận diện, trạng thái bước chạy và vị trí báo cáo sẽ hiện ở đây.",
-        "ready": "Sẵn sàng · chưa có thiết bị nào được cấu hình",
-        "load_inventory": "Đã tải {count} cụm từ {name}.",
+        "ready": "Sẵn sàng",
+        "load_inventory": "Đã tải {count} cụm.",
         "inventory_loaded": "Đã tải inventory: {path}",
-        "demo_locked": " · mẫu/đang khóa",
-        "approved": "ĐÃ DUYỆT",
-        "locked": "MẪU · ĐANG KHÓA",
+        "demo_locked": " / Khóa",
+        "approved": "Đã duyệt",
+        "locked": "Đang khóa",
         "vlan_detail": "VLAN 1000: {ip}/24 · gateway 10.17.196.1",
         "expected_serials": "Serial dự kiến: {serials}",
-        "port_single": "Tìm thấy một cổng: {port} · app tự chọn cổng này.",
-        "port_multiple": "Tìm thấy nhiều cổng · hãy chọn đúng adapter console trong danh sách.",
-        "port_none": "Chưa thấy cổng serial · cắm adapter USB-console rồi bấm Quét cổng.",
+        "port_single": "Đã tự chọn adapter. Bấm Nhận diện switch để xác nhận thiết bị.",
+        "port_multiple": "Tìm thấy nhiều cổng. Chọn adapter console trong danh sách.",
+        "port_none": "Chưa thấy cổng serial. Cắm adapter USB-console rồi bấm Quét cổng.",
+        "port_placeholder": "Chọn hoặc nhập cổng",
         "error_title": "Không thể tiếp tục",
         "error_log": "LỖI: {message}",
         "error_status": "Có bước chưa hoàn tất · xem chi tiết trong nhật ký",
@@ -135,7 +139,7 @@ LANG = {
         "status_preconfig_done": "Pre-config đã lưu · xem báo cáo và nghiệm thu SSH/OOB",
         "preconfig_need_identify": "Nhận diện đúng một member của profile access C9300L trước khi pre-config.",
         "preconfig_saved_warning": "Cấu hình đã lưu nhưng OOB chưa có DHCP up/up; app chưa thể thử SSH qua mạng.",
-        "reload_member": "Reload & kiểm tra lại",
+        "reload_member": "Khởi động lại và kiểm tra",
         "busy_reload_member": "Đang reload và kiểm tra member",
         "reload_member_title": "Reload member đã pre-config",
         "reload_member_prompt": "Switch serial {serial} sẽ khởi động lại. Cấu hình pre-config đã được lưu trước đó. Bắt đầu reload?",
@@ -166,24 +170,24 @@ LANG = {
     },
     "en": {
         "title": "HYA Switch Deploy",
-        "subtitle": "Identify switches · review configuration · deploy by cluster",
-        "inventory": "INVENTORY",
+        "subtitle": "Cisco switch provisioning over console",
+        "inventory": "Inventory file",
         "choose_file": "Choose file…",
         "reload": "Reload",
-        "choose_cluster": "1 · Select a cluster",
+        "choose_cluster": "Switch clusters",
         "no_cluster": "No cluster selected",
         "cluster_hint": "Select a cluster from inventory to see its model and assigned address.",
-        "console": "2 · Console port",
+        "console": "Console port",
         "scan_ports": "Scan ports",
-        "identify": "Identify & check",
+        "identify": "Identify switch",
         "port_hint": "One port is selected automatically. If several appear, choose the correct console adapter.",
-        "actions": "3 · Review and act",
+        "actions": "Configuration",
         "view_config": "View configuration",
         "apply_access": "P2 · Apply stack configuration",
-        "preconfig_member": "Pre-config first member",
+        "preconfig_member": "P1 · Pre-config first member",
         "stage_svl": "Stage SVL",
-        "results": "Results and activity",
-        "handover_checks": "4 · Handover checks",
+        "results": "Deployment log",
+        "handover_checks": "Handover checks",
         "verify_svl": "Verify SVL after reboot",
         "verify_ssh": "Test OOB SSH login",
         "verify_svl_busy": "Checking StackWise Virtual pair",
@@ -196,17 +200,18 @@ LANG = {
         "verification_report": "Handover report: {path}",
         "open_report": "Open report",
         "output_hint": "Device identification, step status, and report location appear here.",
-        "ready": "Ready · no device configured yet",
-        "load_inventory": "Loaded {count} clusters from {name}.",
+        "ready": "Ready",
+        "load_inventory": "Loaded {count} clusters.",
         "inventory_loaded": "Loaded inventory: {path}",
-        "demo_locked": " · sample/locked",
-        "approved": "APPROVED",
-        "locked": "SAMPLE · LOCKED",
+        "demo_locked": " / Locked",
+        "approved": "Approved",
+        "locked": "Locked",
         "vlan_detail": "VLAN 1000: {ip}/24 · gateway 10.17.196.1",
         "expected_serials": "Expected serials: {serials}",
-        "port_single": "One port found: {port} · selected automatically.",
-        "port_multiple": "Several ports found · choose the correct console adapter from the list.",
-        "port_none": "No serial port found · connect the USB console adapter, then scan again.",
+        "port_single": "Adapter selected automatically. Use Identify switch to confirm the device.",
+        "port_multiple": "Several ports found. Select the console adapter from the list.",
+        "port_none": "No serial port found. Connect the USB console adapter, then scan again.",
+        "port_placeholder": "Select or enter a port",
         "error_title": "Cannot continue",
         "error_log": "ERROR: {message}",
         "error_status": "A step needs attention · see the activity log",
@@ -260,7 +265,7 @@ LANG = {
         "status_preconfig_done": "Pre-config saved · review the report and verify SSH/OOB",
         "preconfig_need_identify": "Identify exactly one member of a C9300L access profile before pre-configuring it.",
         "preconfig_saved_warning": "Configuration was saved but OOB has no up/up DHCP address; the app could not test SSH over the network.",
-        "reload_member": "Reload & recheck member",
+        "reload_member": "Reload and recheck member",
         "busy_reload_member": "Reloading and checking the member",
         "reload_member_title": "Reload the pre-configured member",
         "reload_member_prompt": "Switch serial {serial} will reboot. Its pre-configuration was saved earlier. Start reload?",
@@ -516,6 +521,28 @@ class Worker(QRunnable):
             self.signals.finished.emit(result)
 
 
+class Selector(QComboBox):
+    """Draw the dropdown arrow above the styled button on both desktop platforms."""
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        rect = self.style().subControlRect(
+            QStyle.ComplexControl.CC_ComboBox, option, QStyle.SubControl.SC_ComboBoxArrow, self
+        )
+        center = rect.center()
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pen = QPen(QColor("#365954" if self.isEnabled() else "#869a92"), 1.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.drawPolyline(QPolygon([
+                center + QPoint(-4, -2), center + QPoint(0, 2), center + QPoint(4, -2)
+            ]))
+
+
 class PlanDialog(QDialog):
     def __init__(self, title: str, commands: list[str], action_label: str | None = None,
                  locale: str = "vi", parent=None):
@@ -530,7 +557,6 @@ class PlanDialog(QDialog):
         plan.setReadOnly(True)
         plan.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         plan.setPlainText("\n".join(commands))
-        plan.setFont(QFont("Menlo", 11))
         layout.addWidget(plan, 1)
         buttons = QDialogButtonBox()
         if action_label:
@@ -618,9 +644,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.locale = self._load_locale()
         self.status_text = ""
-        self.inventory_file_name = ""
+        self.inventory_file = backend.DEFAULT_INVENTORY
         self.setWindowTitle("HYA | Switch Deploy")
-        self.resize(1120, 780)
+        self.resize(1120, 800)
         self.setMinimumSize(900, 650)
         self.thread_pool = QThreadPool.globalInstance()
         self.active_worker: Worker | None = None
@@ -633,7 +659,6 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         backend.initialize_app_data()
-        self.inventory_path.setText(str(backend.DEFAULT_INVENTORY))
         self.load_inventory()
         self.refresh_ports(show_message=False)
         self._set_status(self.t("ready"))
@@ -766,7 +791,6 @@ class MainWindow(QMainWindow):
         self.subtitle_label.setText(self.t("subtitle"))
         self.language_label.setText(self.t("language"))
         self.inventory_label.setText(self.t("inventory"))
-        self.inventory_path.setPlaceholderText(self.t("choose_file"))
         self.browse_button.setText(self.t("choose_file"))
         self.reload_button.setText(self.t("reload"))
         self.list_heading.setText(self.t("choose_cluster"))
@@ -785,13 +809,12 @@ class MainWindow(QMainWindow):
         self.output_title.setText(self.t("results"))
         self.report_button.setText(self.t("open_report"))
         self.output.setPlaceholderText(self.t("output_hint"))
-        self.port_note.setText(self._port_note_text())
+        self.port_combo.lineEdit().setPlaceholderText(self.t("port_placeholder"))
+        self._render_port_status()
         self._render_cluster_list()
         self._render_selected_cluster()
-        if self.inventory_file_name:
-            self.inventory_note.setText(
-                self.t("load_inventory", count=len(self.clusters), name=self.inventory_file_name)
-            )
+        if self.inventory_path.text():
+            self.inventory_note.setText(self.t("load_inventory", count=len(self.clusters)))
         self._set_status(self.t("ready"))
         self._update_action_visibility()
 
@@ -803,10 +826,10 @@ class MainWindow(QMainWindow):
             enabled = cluster.get("enabled", True) is True
             role_key = {"core": "role_core", "server": "role_server", "access": "role_access"}.get(cluster["role"])
             role = self.t(role_key) if role_key else cluster["role"]
-            label = f"{cluster['name']}\n{role}  ·  {cluster['model']}"
-            if not enabled:
-                label += self.t("demo_locked")
+            label = f"{cluster['name']}\n{role} / {cluster['model']}"
             self.cluster_list.addItem(label)
+            tooltip = label if enabled else label + self.t("demo_locked")
+            self.cluster_list.item(self.cluster_list.count() - 1).setToolTip(tooltip)
         if self.clusters:
             self.cluster_list.setCurrentRow(min(max(row, 0), len(self.clusters) - 1))
         self.cluster_list.blockSignals(False)
@@ -816,11 +839,11 @@ class MainWindow(QMainWindow):
         if not cluster:
             self.cluster_name.setText(self.t("no_cluster"))
             self.cluster_details.setText(self.t("cluster_hint"))
-            self.cluster_state.setText("—")
+            self.cluster_state.hide()
             return
         role_key = {"core": "role_core", "server": "role_server", "access": "role_access"}.get(cluster["role"])
         role = self.t(role_key) if role_key else cluster["role"]
-        details = [f"{role}  ·  {cluster['model']}  ·  ID {cluster['id']}"]
+        details = [f"{role} / {cluster['model']} / {cluster['id']}"]
         if cluster.get("vlan1000_ip"):
             details.append(self.t("vlan_detail", ip=cluster["vlan1000_ip"]))
         if cluster.get("expected_serials"):
@@ -829,74 +852,104 @@ class MainWindow(QMainWindow):
         self.cluster_details.setText("\n".join(details))
         enabled = cluster.get("enabled", True) is True
         self.cluster_state.setText(self.t("approved") if enabled else self.t("locked"))
+        self.cluster_state.setProperty("approved", enabled)
+        self.cluster_state.style().unpolish(self.cluster_state)
+        self.cluster_state.style().polish(self.cluster_state)
+        self.cluster_state.show()
 
-    def _port_note_text(self) -> str:
+    def _render_port_status(self) -> None:
         count = self.port_combo.count()
-        if count == 1:
-            return self.t("port_single", port=self.port_combo.itemText(0))
-        if count > 1:
-            return self.t("port_multiple")
-        return self.t("port_none")
+        note = "port_none" if not count else "port_single" if count == 1 else "port_multiple"
+        self.port_note.setText(self.t(note))
+        self.port_indicator.setProperty("detected", count > 0)
+        self.port_indicator.style().unpolish(self.port_indicator)
+        self.port_indicator.style().polish(self.port_indicator)
 
     def _build_ui(self) -> None:
         root = QWidget()
+        root.setObjectName("appRoot")
         root_layout = QVBoxLayout(root)
-        root_layout.setContentsMargins(22, 18, 22, 18)
-        root_layout.setSpacing(14)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
 
-        header = QHBoxLayout()
+        masthead = QFrame()
+        masthead.setObjectName("masthead")
+        header = QHBoxLayout(masthead)
+        header.setContentsMargins(24, 14, 24, 14)
+        header.setSpacing(14)
+        faceplate = QFrame()
+        faceplate.setObjectName("faceplate")
+        ports = QGridLayout(faceplate)
+        ports.setContentsMargins(8, 8, 8, 8)
+        ports.setSpacing(3)
+        for row in range(2):
+            for column in range(3):
+                port = QFrame()
+                port.setObjectName("faceplatePort")
+                port.setFixedSize(6, 5)
+                ports.addWidget(port, row, column)
+        header.addWidget(faceplate, 0, Qt.AlignmentFlag.AlignVCenter)
         title_stack = QVBoxLayout()
+        title_stack.setSpacing(1)
         title = QLabel("HYA Switch Deploy")
         title.setObjectName("appTitle")
         self.subtitle_label = QLabel()
-        self.subtitle_label.setObjectName("muted")
+        self.subtitle_label.setObjectName("mastheadText")
         title_stack.addWidget(title)
         title_stack.addWidget(self.subtitle_label)
         header.addLayout(title_stack)
         header.addStretch(1)
         self.language_label = QLabel()
-        self.language_label.setObjectName("muted")
+        self.language_label.setObjectName("mastheadText")
         header.addWidget(self.language_label)
-        self.language_combo = QComboBox()
+        self.language_combo = Selector()
+        self.language_combo.setObjectName("languageSelector")
+        self.language_label.setBuddy(self.language_combo)
         self.language_combo.addItem("Tiếng Việt", "vi")
         self.language_combo.addItem("English", "en")
         self.language_combo.setCurrentIndex(self.language_combo.findData(self.locale))
         self.language_combo.currentIndexChanged.connect(self.change_locale)
         header.addWidget(self.language_combo)
-        self.version_badge = QLabel("PILOT")
-        self.version_badge.setObjectName("badge")
-        header.addWidget(self.version_badge, 0, Qt.AlignmentFlag.AlignTop)
-        root_layout.addLayout(header)
-
-        inventory_row = QHBoxLayout()
-        self.inventory_label = QLabel()
-        self.inventory_label.setObjectName("eyebrow")
-        inventory_row.addWidget(self.inventory_label)
-        self.inventory_path = QLineEdit()
-        self.inventory_path.setReadOnly(True)
-        self.inventory_path.setPlaceholderText(self.t("choose_file"))
-        inventory_row.addWidget(self.inventory_path, 1)
-        self.browse_button = QPushButton()
-        self.browse_button.clicked.connect(self.browse_inventory)
-        inventory_row.addWidget(self.browse_button)
-        self.reload_button = QPushButton()
-        self.reload_button.clicked.connect(self.load_inventory)
-        inventory_row.addWidget(self.reload_button)
-        root_layout.addLayout(inventory_row)
+        root_layout.addWidget(masthead)
 
         splitter = QSplitter()
+        splitter.setHandleWidth(16)
         splitter.setChildrenCollapsible(False)
 
         left = QFrame()
-        left.setObjectName("panel")
+        left.setObjectName("inventoryRail")
+        left.setMinimumWidth(232)
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(16, 16, 16, 16)
+        left_layout.setContentsMargins(14, 14, 14, 14)
+        left_layout.setSpacing(9)
         self.list_heading = QLabel()
         self.list_heading.setObjectName("sectionTitle")
         left_layout.addWidget(self.list_heading)
         self.cluster_list = QListWidget()
+        self.cluster_list.setObjectName("clusterList")
+        self.cluster_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.cluster_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.list_heading.setBuddy(self.cluster_list)
         self.cluster_list.currentRowChanged.connect(self.select_cluster)
         left_layout.addWidget(self.cluster_list, 1)
+
+        self.inventory_label = QLabel()
+        self.inventory_label.setObjectName("sectionTitle")
+        left_layout.addWidget(self.inventory_label)
+        self.inventory_path = QLineEdit()
+        self.inventory_path.setObjectName("inventoryPath")
+        self.inventory_path.setReadOnly(True)
+        self.inventory_path.setMinimumWidth(0)
+        self.inventory_label.setBuddy(self.inventory_path)
+        left_layout.addWidget(self.inventory_path)
+        inventory_row = QHBoxLayout()
+        self.browse_button = QPushButton()
+        self.browse_button.clicked.connect(self.browse_inventory)
+        inventory_row.addWidget(self.browse_button, 1)
+        self.reload_button = QPushButton()
+        self.reload_button.clicked.connect(lambda: self.load_inventory())
+        inventory_row.addWidget(self.reload_button)
+        left_layout.addLayout(inventory_row)
         self.inventory_note = QLabel("")
         self.inventory_note.setWordWrap(True)
         self.inventory_note.setObjectName("muted")
@@ -906,20 +959,21 @@ class MainWindow(QMainWindow):
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(12)
+        right_layout.setSpacing(10)
 
         summary = QFrame()
-        summary.setObjectName("panel")
+        summary.setObjectName("clusterSummary")
         summary_layout = QVBoxLayout(summary)
-        summary_layout.setContentsMargins(18, 16, 18, 16)
+        summary_layout.setContentsMargins(20, 13, 16, 14)
+        summary_layout.setSpacing(4)
         summary_header = QHBoxLayout()
         self.cluster_name = QLabel()
-        self.cluster_name.setObjectName("sectionTitle")
-        summary_header.addWidget(self.cluster_name)
-        summary_header.addStretch(1)
+        self.cluster_name.setObjectName("clusterTitle")
+        self.cluster_name.setWordWrap(True)
+        summary_header.addWidget(self.cluster_name, 1)
         self.cluster_state = QLabel("—")
         self.cluster_state.setObjectName("statusPill")
-        summary_header.addWidget(self.cluster_state)
+        summary_header.addWidget(self.cluster_state, 0, Qt.AlignmentFlag.AlignTop)
         summary_layout.addLayout(summary_header)
         self.cluster_details = QLabel()
         self.cluster_details.setObjectName("muted")
@@ -941,10 +995,12 @@ class MainWindow(QMainWindow):
         console_head.addWidget(self.refresh_button)
         console_layout.addLayout(console_head)
         port_row = QHBoxLayout()
-        self.port_combo = QComboBox()
-        self.port_combo.setMinimumWidth(300)
+        self.port_combo = Selector()
+        self.port_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.port_combo.setMinimumContentsLength(14)
         self.port_combo.setEditable(True)
         self.port_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.console_label.setBuddy(self.port_combo)
         port_row.addWidget(self.port_combo, 1)
         self.preflight_button = QPushButton()
         self.preflight_button.setObjectName("primaryButton")
@@ -953,35 +1009,47 @@ class MainWindow(QMainWindow):
         console_layout.addLayout(port_row)
         self.port_note = QLabel()
         self.port_note.setObjectName("muted")
-        console_layout.addWidget(self.port_note)
+        self.port_note.setWordWrap(True)
+        note_row = QHBoxLayout()
+        note_row.setSpacing(7)
+        self.port_indicator = QFrame()
+        self.port_indicator.setObjectName("portIndicator")
+        self.port_indicator.setFixedSize(8, 8)
+        note_row.addWidget(self.port_indicator)
+        note_row.addWidget(self.port_note, 1)
+        console_layout.addLayout(note_row)
         right_layout.addWidget(console)
 
+        workflow = QFrame()
+        workflow.setObjectName("panel")
+        workflow_layout = QGridLayout(workflow)
+        workflow_layout.setContentsMargins(18, 12, 18, 12)
+        workflow_layout.setSpacing(8)
         actions = QHBoxLayout()
         self.action_heading = QLabel()
         self.action_heading.setObjectName("sectionTitle")
-        actions.addWidget(self.action_heading)
-        actions.addStretch(1)
+        workflow_layout.addWidget(self.action_heading, 0, 0)
         self.plan_button = QPushButton()
         self.plan_button.clicked.connect(self.preview_plan)
         actions.addWidget(self.plan_button)
         self.deploy_button = QPushButton()
         self.deploy_button.setObjectName("primaryButton")
         self.deploy_button.clicked.connect(self.apply_selected)
-        actions.addWidget(self.deploy_button)
         self.preconfig_button = QPushButton()
         self.preconfig_button.clicked.connect(self.preconfigure_access_member_selected)
         actions.addWidget(self.preconfig_button)
+        actions.addWidget(self.deploy_button)
         self.stage_button = QPushButton()
         self.stage_button.setObjectName("primaryButton")
         self.stage_button.clicked.connect(self.stage_selected)
         actions.addWidget(self.stage_button)
-        right_layout.addLayout(actions)
+        actions.addStretch(1)
+        workflow_layout.addLayout(actions, 0, 1)
 
         checks = QHBoxLayout()
         self.check_heading = QLabel()
         self.check_heading.setObjectName("sectionTitle")
-        checks.addWidget(self.check_heading)
-        checks.addStretch(1)
+        workflow_layout.addWidget(self.check_heading, 1, 0)
         self.verify_svl_button = QPushButton()
         self.verify_svl_button.clicked.connect(self.verify_svl_selected)
         checks.addWidget(self.verify_svl_button)
@@ -989,25 +1057,30 @@ class MainWindow(QMainWindow):
         self.verify_ssh_button.clicked.connect(self.verify_ssh_selected)
         checks.addWidget(self.verify_ssh_button)
         self.reload_member_button = QPushButton()
+        self.reload_member_button.setObjectName("restartButton")
         self.reload_member_button.clicked.connect(self.reload_preconfigured_member)
         checks.addWidget(self.reload_member_button)
-        right_layout.addLayout(checks)
+        checks.addStretch(1)
+        workflow_layout.addLayout(checks, 1, 1)
+        right_layout.addWidget(workflow)
 
         output_panel = QFrame()
-        output_panel.setObjectName("panel")
+        output_panel.setObjectName("outputPanel")
         output_layout = QVBoxLayout(output_panel)
-        output_layout.setContentsMargins(16, 14, 16, 14)
+        output_layout.setContentsMargins(12, 8, 12, 10)
         output_head = QHBoxLayout()
         self.output_title = QLabel()
-        self.output_title.setObjectName("sectionTitle")
+        self.output_title.setObjectName("outputTitle")
         output_head.addWidget(self.output_title)
         output_head.addStretch(1)
         self.report_button = QPushButton()
+        self.report_button.setObjectName("reportButton")
         self.report_button.setEnabled(False)
         self.report_button.clicked.connect(self.open_report)
         output_head.addWidget(self.report_button)
         output_layout.addLayout(output_head)
         self.output = QPlainTextEdit()
+        self.output.setObjectName("outputConsole")
         self.output.setReadOnly(True)
         self.output.setPlaceholderText(self.t("output_hint"))
         self.output.setMaximumBlockCount(1200)
@@ -1017,40 +1090,121 @@ class MainWindow(QMainWindow):
         splitter.addWidget(right)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([290, 800])
-        root_layout.addWidget(splitter, 1)
+        splitter.setSizes([258, 822])
+        workspace = QVBoxLayout()
+        workspace.setContentsMargins(20, 16, 20, 12)
+        workspace.setSpacing(0)
+        workspace.addWidget(splitter)
+        root_layout.addLayout(workspace, 1)
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("statusLine")
         root_layout.addWidget(self.status_label)
         self.setCentralWidget(root)
+        self.setTabOrder(self.language_combo, self.cluster_list)
+        self.setTabOrder(self.reload_button, self.port_combo)
+        self.setTabOrder(self.port_combo, self.refresh_button)
+        self.setTabOrder(self.refresh_button, self.preflight_button)
+        self.setTabOrder(self.preconfig_button, self.deploy_button)
         self._apply_style()
         self._retranslate()
         self._update_action_visibility()
 
     def _apply_style(self) -> None:
+        families = QFontDatabase.families()
+        font = next(
+            (family for family in ("Avenir Next", "Segoe UI") if family in families),
+            QApplication.font().family(),
+        )
+        mono = next(
+            (family for family in ("Menlo", "Consolas") if family in families),
+            QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family(),
+        )
         self.setStyleSheet("""
-            QMainWindow, QWidget { background: #f3f6fa; color: #172b4d; font-family: Arial, sans-serif; font-size: 13px; }
-            QFrame#panel { background: #ffffff; border: 1px solid #dce4ee; border-radius: 12px; }
-            QLabel#appTitle { font-size: 25px; font-weight: 700; color: #12233f; }
-            QLabel#sectionTitle { font-size: 15px; font-weight: 700; color: #172b4d; }
-            QLabel#muted { color: #65758b; }
-            QLabel#eyebrow { color: #52657c; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
-            QLabel#badge { background: #e8efff; color: #2e54a6; border-radius: 8px; padding: 6px 10px; font-weight: 700; }
-            QLabel#statusPill { background: #edf2f7; color: #52657c; border-radius: 8px; padding: 5px 9px; font-weight: 600; }
-            QLabel#statusLine { color: #52657c; padding: 3px 2px; }
-            QLineEdit, QComboBox, QPlainTextEdit, QListWidget { background: #ffffff; border: 1px solid #cdd8e5; border-radius: 7px; padding: 8px; selection-background-color: #dce8ff; }
-            QPlainTextEdit { font-family: Menlo, Consolas, monospace; font-size: 12px; }
-            QListWidget { padding: 5px; }
-            QListWidget::item { padding: 12px 10px; border-radius: 7px; }
-            QListWidget::item:selected { background: #e8efff; color: #173c83; }
-            QPushButton { background: #ffffff; border: 1px solid #cdd8e5; border-radius: 7px; padding: 9px 13px; font-weight: 600; }
-            QPushButton:hover { background: #f0f5fb; }
-            QPushButton:disabled { color: #9aa7b6; background: #f0f2f5; }
-            QPushButton#primaryButton { color: #ffffff; background: #2459c5; border: 1px solid #2459c5; }
-            QPushButton#primaryButton:hover { background: #1b48a5; }
-            QSplitter::handle { background: transparent; width: 12px; }
-        """)
+            QWidget { color: #142e32; font-family: "UI_FONT"; font-size: 14px; }
+            QWidget#appRoot, QDialog { background: #eff3f0; }
+            QFrame#masthead { background: #12373b; border-bottom: 3px solid #23756c; }
+            QFrame#faceplate { background: #19474a; border: 1px solid #56827c; border-radius: 5px; }
+            QFrame#faceplatePort { background: #a8d6c7; border-radius: 1px; }
+            QLabel#appTitle { color: #ffffff; font-size: 25px; font-weight: 700; }
+            QLabel#mastheadText { color: #c5ddd5; font-size: 13px; }
+            QFrame#inventoryRail, QFrame#panel {
+                background: #ffffff; border: 1px solid #d0dbd5; border-radius: 8px;
+            }
+            QFrame#clusterSummary {
+                background: #e3eee8; border: 1px solid #cadcd2; border-left: 4px solid #23756c;
+                border-radius: 8px;
+            }
+            QLabel#clusterTitle { font-size: 23px; font-weight: 700; }
+            QLabel#sectionTitle, QLabel#dialogTitle { font-size: 15px; font-weight: 700; }
+            QLabel#muted { color: #48635f; font-size: 13px; }
+            QLabel#statusPill {
+                background: #f6e6d2; color: #744214; border-radius: 4px; padding: 4px 8px;
+                font-size: 12px; font-weight: 700;
+            }
+            QLabel#statusPill[approved="true"] { background: #cce6d9; color: #21564a; }
+            QFrame#portIndicator { background: #ae6328; border-radius: 4px; }
+            QFrame#portIndicator[detected="true"] { background: #23756c; }
+            QLabel#statusLine {
+                background: #e3ebe6; color: #294b48; border-top: 1px solid #d0dbd5;
+                padding: 6px 22px; font-size: 13px;
+            }
+            QLineEdit, QComboBox, QPlainTextEdit, QListWidget {
+                background: #ffffff; border: 1px solid #b9ccc2; border-radius: 5px; padding: 6px 9px;
+                selection-background-color: #d1e8dc; selection-color: #142e32;
+            }
+            QLineEdit#inventoryPath { font-size: 12px; }
+            QComboBox { padding-right: 22px; }
+            QComboBox::drop-down { width: 21px; border-left: 1px solid #d0dbd5; }
+            QComboBox::down-arrow { image: none; }
+            QComboBox QLineEdit { border: 0; padding: 0; background: transparent; }
+            QComboBox#languageSelector { min-width: 86px; }
+            QComboBox QAbstractItemView { background: #ffffff; selection-background-color: #d1e8dc; }
+            QPlainTextEdit { font-family: "MONO_FONT"; font-size: 13px; }
+            QListWidget#clusterList { border: 1px solid transparent; padding: 0; outline: 0; }
+            QListWidget::item {
+                padding: 8px 7px; border-left: 3px solid transparent; border-bottom: 1px solid #e2ebe6;
+            }
+            QListWidget::item:hover { background: #eff6f1; }
+            QListWidget::item:selected {
+                background: #e1eee6; color: #143c37; border-left-color: #23756c;
+            }
+            QPushButton {
+                background: #ffffff; border: 1px solid #b8cbc2; border-radius: 5px;
+                padding: 6px 10px; font-weight: 600;
+            }
+            QPushButton:hover { background: #eaf4ee; }
+            QPushButton:pressed { background: #d5e7dd; }
+            QPushButton#primaryButton { color: #ffffff; background: #1d635a; border-color: #1d635a; }
+            QPushButton#primaryButton:hover { background: #174f48; }
+            QPushButton#primaryButton:pressed { background: #123d38; }
+            QPushButton#restartButton { color: #79421a; border-color: #ceab80; }
+            QPushButton#restartButton:hover { background: #f6e6d2; }
+            QPushButton:disabled, QPushButton#primaryButton:disabled {
+                color: #536762; background: #ebf0ed; border-color: #ccd9d2;
+            }
+            QFrame#outputPanel { background: #12373b; border: 1px solid #12373b; border-radius: 8px; }
+            QLabel#outputTitle { color: #f0f8f4; font-size: 15px; font-weight: 700; }
+            QPushButton#reportButton { color: #f0f8f4; background: #1e484b; border-color: #668881; }
+            QPushButton#reportButton:hover { background: #30615f; }
+            QPushButton#reportButton:disabled { color: #aec5bf; background: #163b3e; border-color: #476965; }
+            QPlainTextEdit#outputConsole {
+                background: #0e2c30; color: #d7eee3; placeholder-text-color: #adcac1;
+                border-color: #385e60; padding: 7px;
+            }
+            QScrollBar:vertical { width: 10px; margin: 0; background: transparent; }
+            QScrollBar::handle:vertical {
+                min-height: 24px; margin: 2px; border-radius: 3px; background: #809e94;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+            QPushButton:focus, QPushButton#primaryButton:focus, QPushButton#restartButton:focus,
+            QPushButton#reportButton:focus, QLineEdit:focus, QComboBox:focus,
+            QPlainTextEdit:focus, QPlainTextEdit#outputConsole:focus, QListWidget#clusterList:focus {
+                border-color: #b26126;
+            }
+            QSplitter::handle:hover { background: #d5e4dc; }
+        """.replace("UI_FONT", font).replace("MONO_FONT", mono))
 
     def _set_status(self, message: str) -> None:
         self.status_text = message
@@ -1072,23 +1226,24 @@ class MainWindow(QMainWindow):
 
     def browse_inventory(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, self.t("browse_title"), str(Path(self.inventory_path.text()).parent), self.t("inventory_filter")
+            self, self.t("browse_title"), str(self.inventory_file.parent), self.t("inventory_filter")
         )
         if path:
-            self.inventory_path.setText(path)
-            self.load_inventory()
+            self.load_inventory(Path(path))
 
-    def load_inventory(self) -> None:
+    def load_inventory(self, path: Path | None = None) -> None:
+        path = path or self.inventory_file
         try:
-            path = Path(self.inventory_path.text()) if self.inventory_path.text() else backend.DEFAULT_INVENTORY
             clusters = backend.load_inventory(path)
         except Exception as exc:
             self._error(str(exc))
             return
         self.clusters = clusters
-        self.inventory_file_name = path.name
+        self.inventory_file = path
+        self.inventory_path.setText(path.name)
+        self.inventory_path.setToolTip(str(path))
         self._render_cluster_list()
-        self.inventory_note.setText(self.t("load_inventory", count=len(clusters), name=path.name))
+        self.inventory_note.setText(self.t("load_inventory", count=len(clusters)))
         if clusters:
             self.cluster_list.setCurrentRow(0)
             self.select_cluster(0)
@@ -1163,7 +1318,7 @@ class MainWindow(QMainWindow):
             self.port_combo.setCurrentIndex(-1)
         else:
             self.port_combo.setEditText(current)
-        self.port_note.setText(self._port_note_text())
+        self._render_port_status()
 
     def _port(self) -> str:
         port = self.port_combo.currentText().strip()
