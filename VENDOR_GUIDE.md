@@ -23,14 +23,14 @@ Dùng luồng này khi `C9300L-24P` đang chạy độc lập, trước khi ghé
 6. Sau khi đã xem kết quả lưu, bấm **Reload & kiểm tra lại**, xác nhận switch serial đúng trong hộp thoại và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
 7. Xem báo cáo post-reload. Nếu OOB đã nhận DHCP và host key của switch đã được HYA xác minh trong `known_hosts` trên máy vendor, bấm **Kiểm tra đăng nhập SSH OOB** để thử đăng nhập thật.
 
-P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN trong inventory và thêm uplink member 1 bằng LACP active. Sau khi ghép member thứ hai, P2 kiểm tra uplink P1, thêm uplink member 2 vào cùng nhóm và áp cấu hình mẫu. Với pilot `C9300L-24T-4X`, P1 tạo thêm VLAN 100 và đặt IP quản trị trên `Vlan100`, gateway `10.17.196.1`. Po1 của pilot chỉ mang VLAN 1000. Cần đường Layer 2 riêng cho VLAN 100 để nghiệm thu gateway quản trị. Với `C9300L-24P`, IP quản trị trên `Vlan1000` được đặt ở P2.
+P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN trong inventory và thêm uplink member 1 bằng LACP active. Sau khi ghép member thứ hai, P2 kiểm tra uplink P1, thêm uplink member 2 vào cùng nhóm và áp cấu hình mẫu. Với pilot `C9300L-24T-4X`, P1 đặt IP quản trị trên `Vlan1000`, gateway `10.17.196.1`. Po1 của pilot chỉ mang VLAN 1000. Với `C9300L-24P`, IP quản trị trên `Vlan1000` được đặt ở P2.
 
 ### 3. Cấu hình access stack hai member
 
 1. Kiểm tra inventory có đúng hai serial member, IP quản trị đúng thứ tự `.105`, `.106`, `.107`, và danh sách VLAN trunk đã duyệt.
 2. Nối console vào stack đã hình thành; nhận diện phải thấy đúng hai serial trong inventory và hai uplink của model. `C9300L-24P` dùng `Gi1/0/24` và `Gi2/0/24`. `C9300L-24T-4X` dùng `Te1/1/4` và `Te2/1/4`.
 3. Bấm **Xem cấu hình**, rà soát IP/gateway/VLAN/uplink; sau đó bấm **P2 · Áp cấu hình stack** và chọn **Xác nhận và gửi lệnh**.
-4. P2 kiểm tra P1 và chờ cả hai member Ready. Với pilot, P2 chỉ cấu hình `Te2/1/4` vào Po1, Rapid PVST và load-balance `src-dst-ip`. App chỉ lưu sau khi xác nhận cả hai uplink đã bundle, Po1 trunk đúng VLAN, và OOB/SSHv2 hoạt động. `Vlan100` và gateway của pilot được kiểm tra riêng. Nếu Po1 đạt nhưng chưa có đường VLAN 100, báo cáo ghi P2 đã lưu và đường quản trị đang chờ nghiệm thu.
+4. P2 kiểm tra P1 và chờ cả hai member Ready. Với pilot, P2 chỉ cấu hình `Te2/1/4` vào Po1, Rapid PVST và load-balance `src-dst-ip`. App chỉ lưu sau khi xác nhận cả hai uplink đã bundle, Po1 trunk đúng VLAN, và OOB/SSHv2 hoạt động. App kiểm tra `Vlan1000` up/up và ping gateway `10.17.196.1` trước khi lưu.
 5. Xác nhận từ mạng quản trị HYA rằng SSH tới IP quản trị của cụm truy cập được. IP `GigabitEthernet0/0` là OOB riêng.
 
 ### 4. C9500 StackWise Virtual
@@ -79,14 +79,14 @@ Use this workflow while the `C9300L-24P` is standalone, before adding the second
 6. After reviewing the saved result, click **Reload & recheck member**, confirm the switch serial in the dialog, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
 7. Review the post-reload report. If OOB received DHCP and HYA verified the switch host key in the vendor computer’s `known_hosts`, click **Test OOB SSH login** to test a real login.
 
-Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a trunk for the inventory VLANs and adds the first member uplink with LACP active. After the second member joins, Phase 2 checks the first uplink, adds the second member uplink to the group, and applies the access template. On the `C9300L-24T-4X` pilot, Phase 1 also creates VLAN 100 and configures its management SVI with gateway `10.17.196.1`. Pilot Po1 carries only VLAN 1000. Testing the management gateway requires a separate VLAN 100 Layer 2 path. On `C9300L-24P`, the `Vlan1000` management IP is configured in Phase 2.
+Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a trunk for the inventory VLANs and adds the first member uplink with LACP active. After the second member joins, Phase 2 checks the first uplink, adds the second member uplink to the group, and applies the access template. On the `C9300L-24T-4X` pilot, Phase 1 also configures the `Vlan1000` management SVI with gateway `10.17.196.1`. Pilot Po1 carries only VLAN 1000. On `C9300L-24P`, the `Vlan1000` management IP is configured in Phase 2.
 
 ### 3. Configure a two-member access stack
 
 1. Confirm inventory has exactly two member serials, the correct management address in `.105`, `.106`, `.107` order, and approved trunk VLANs.
 2. Connect the console to the formed stack. Identification must show both expected chassis serials and the two uplinks for the model. `C9300L-24P` uses `Gi1/0/24` and `Gi2/0/24`. `C9300L-24T-4X` uses `Te1/1/4` and `Te2/1/4`.
 3. Click **View configuration**, review IP/gateway/VLAN/uplinks, then click **P2 · Apply stack configuration** and select **Confirm and send**.
-4. Phase 2 verifies Phase 1 and checks that both members are Ready. On the pilot, it adds `Te2/1/4` to Po1 and applies Rapid PVST and `src-dst-ip` load balancing. The app saves after both uplinks bundle and the trunk, OOB, and SSHv2 checks pass. It tests the pilot’s `Vlan100` gateway separately and reports it as pending if the separate VLAN 100 path is unavailable.
+4. Phase 2 verifies Phase 1 and checks that both members are Ready. On the pilot, it adds `Te2/1/4` to Po1 and applies Rapid PVST and `src-dst-ip` load balancing. The app saves after both uplinks bundle and the trunk, OOB, and SSHv2 checks pass. It also verifies that `Vlan1000` is up/up and reaches gateway `10.17.196.1` before saving.
 5. Confirm from the HYA management network that SSH to the cluster management address works. `GigabitEthernet0/0` is the separate OOB path.
 
 ### 4. C9500 StackWise Virtual

@@ -280,11 +280,13 @@ Po1 1000-1002,1200
         phase_two = app.access_config_plan(cluster)
         self.assertIn("interface TenGigabitEthernet1/1/4", phase_one)
         self.assertIn("interface TenGigabitEthernet2/1/4", phase_two)
-        self.assertIn("interface Vlan100", phase_one)
+        self.assertIn("interface Vlan1000", phase_one)
+        self.assertEqual(1, phase_one.count("vlan 1000"))
+        self.assertNotIn("vlan 100", phase_one)
         self.assertIn("ip address 10.17.196.105 255.255.255.0", phase_one)
         self.assertIn("ip default-gateway 10.17.196.1", phase_one)
         self.assertIn("switchport trunk allowed vlan 1000", phase_one)
-        self.assertNotIn("interface Vlan100", phase_two)
+        self.assertNotIn("interface Vlan1000", phase_two)
         self.assertNotIn("interface Gi1/0/24", phase_one)
         self.assertNotIn("interface Gi2/0/24", phase_two)
         self.assertTrue(app.access_uplinks_bundled(
@@ -1323,7 +1325,7 @@ class AccessApplyTests(unittest.TestCase):
         self.assertIn("ping 10.17.196.1 source Vlan1000", FakeConsole.commands)
         self.assertEqual("write memory", FakeConsole.commands[-1])
 
-    def test_optical_phase_two_saves_only_with_both_uplinks_and_reports_vlan100_separately(self):
+    def test_optical_phase_two_requires_bundled_uplinks_and_vlan1000_gateway(self):
         facts = app.DeviceFacts(
             "C9300L-24T-4X", ["FOC1234ABCD", "FOC1234WXYZ"], "17.18.03", ["Te1/1/4", "Te2/1/4"],
         )
@@ -1331,16 +1333,17 @@ class AccessApplyTests(unittest.TestCase):
             "id": "pilot", "name": "Pilot", "role": "access", "model": facts.pid,
             "expected_serials": facts.serials, "vlan1000_ip": "10.17.196.105",
         }
-        for members, expected_outcome in (
-            ("Te1/1/4(P) Te2/1/4(P)", "apply_saved_management_pending"),
-            ("Te1/1/4(P) Te2/1/4(D)", "apply_needs_review"),
+        for members, svi, expected_outcome in (
+            ("Te1/1/4(P) Te2/1/4(P)", "Vlan1000", "apply_completed"),
+            ("Te1/1/4(P) Te2/1/4(P)", "Vlan100", "apply_needs_review"),
+            ("Te1/1/4(P) Te2/1/4(D)", "Vlan1000", "apply_needs_review"),
         ):
             with self.subTest(members=members), tempfile.TemporaryDirectory() as tmp:
                 outputs = {
                     "show switch": "*1 Active aaaa.aaaa.aaaa 15 V12 Ready\n 2 Standby bbbb.bbbb.bbbb 1 V12 Ready",
                     "show ip interface brief": (
                         "GigabitEthernet0/0 192.0.2.25 YES DHCP up up\n"
-                        "Vlan100 10.17.196.105 YES manual up down"
+                        f"{svi} 10.17.196.105 YES manual up up"
                     ),
                     "show ip ssh": "SSH Enabled - version 2.0",
                     "show etherchannel summary": f"1 Po1(SU) LACP {members}",
@@ -1349,6 +1352,7 @@ class AccessApplyTests(unittest.TestCase):
                     "show spanning-tree summary": "Switch is in rapid-pvst mode",
                     "show running-config | include ^ip default-gateway": "ip default-gateway 10.17.196.1",
                     "show interfaces trunk": "Port Vlans allowed on trunk\nPo1 1000",
+                    "ping 10.17.196.1 source Vlan1000": "Success rate is 100 percent (5/5)",
                 }
                 console = Mock()
                 console.command.side_effect = lambda command, **kwargs: outputs.get(command, "")
@@ -1368,8 +1372,8 @@ class AccessApplyTests(unittest.TestCase):
                 commands = [call.args[0] for call in console.command.call_args_list]
                 self.assertIn("interface TenGigabitEthernet2/1/4", commands)
                 self.assertNotIn("interface TenGigabitEthernet1/1/4", commands)
-                self.assertNotIn("interface Vlan100", commands)
-                self.assertEqual(expected_outcome == "apply_saved_management_pending", "write memory" in commands)
+                self.assertNotIn("interface Vlan1000", commands)
+                self.assertEqual(expected_outcome == "apply_completed", "write memory" in commands)
 
 
 FIRST_UPLINK_OUTPUTS = {
@@ -1534,10 +1538,8 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                             "\n switchport trunk allowed vlan 1000\n channel-group 1 mode active")
                 if command == "show running-config | section ^interface Port-channel1$":
                     return "interface Port-channel1\n switchport mode trunk\n switchport trunk allowed vlan 1000"
-                if command == "show vlan id 100":
-                    return "100 VLAN0100                          active"
-                if command == "show running-config | section ^interface Vlan100$":
-                    return "interface Vlan100\n ip address 10.17.196.105 255.255.255.0"
+                if command == "show running-config | section ^interface Vlan1000$":
+                    return "interface Vlan1000\n ip address 10.17.196.105 255.255.255.0"
                 if command == "show running-config | include ^ip default-gateway":
                     return "ip default-gateway 10.17.196.1"
                 return FIRST_UPLINK_OUTPUTS.get(command, "OK")

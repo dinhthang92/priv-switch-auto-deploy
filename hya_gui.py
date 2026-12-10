@@ -77,7 +77,7 @@ LANG = {
         "demo_locked": " · mẫu/đang khóa",
         "approved": "ĐÃ DUYỆT",
         "locked": "MẪU · ĐANG KHÓA",
-        "vlan_detail": "VLAN {vlan}: {ip}/24 · gateway 10.17.196.1",
+        "vlan_detail": "VLAN 1000: {ip}/24 · gateway 10.17.196.1",
         "expected_serials": "Serial dự kiến: {serials}",
         "port_single": "Tìm thấy một cổng: {port} · app tự chọn cổng này.",
         "port_multiple": "Tìm thấy nhiều cổng · hãy chọn đúng adapter console trong danh sách.",
@@ -115,7 +115,7 @@ LANG = {
         "review_apply": "Rà soát trước khi áp · {name}",
         "continue_confirm": "Tiếp tục xác nhận",
         "confirm_apply_title": "Xác nhận áp cấu hình",
-        "confirm_apply_prompt": "Sắp gửi cấu hình cho cụm {name} ({model}), IP quản trị của cụm là {ip} trên VLAN {vlan}. App chỉ lưu cấu hình sau khi đọc lại đạt. Tiếp tục?",
+        "confirm_apply_prompt": "Sắp gửi cấu hình cho cụm {name} ({model}), IP quản trị của cụm là {ip} trên VLAN 1000. App chỉ lưu cấu hình sau khi đọc lại đạt. Tiếp tục?",
         "confirm_send": "Xác nhận và gửi lệnh",
         "cancel_action": "Hủy",
         "cancelled": "Đã hủy · chưa gửi lệnh cấu hình",
@@ -144,7 +144,6 @@ LANG = {
         "apply_done": "Hoàn tất bước apply. Báo cáo: {report}",
         "status_apply_done": "Đã hoàn tất cấu hình · xem báo cáo và xác nhận SSH từ mạng HYA",
         "status_apply_needs_review": "Đã gửi cấu hình · read-back chưa đạt, cần kiểm tra báo cáo",
-        "status_apply_management_pending": "P2 đã lưu · đường quản trị riêng chưa đạt",
         "status_verify_failed": "Nghiệm thu chưa đạt · xử lý các điều kiện trong báo cáo",
         "serial_prompt_title": "Chọn chassis",
         "serial_prompt": "Serial của chassis đang nối console:",
@@ -203,7 +202,7 @@ LANG = {
         "demo_locked": " · sample/locked",
         "approved": "APPROVED",
         "locked": "SAMPLE · LOCKED",
-        "vlan_detail": "VLAN {vlan}: {ip}/24 · gateway 10.17.196.1",
+        "vlan_detail": "VLAN 1000: {ip}/24 · gateway 10.17.196.1",
         "expected_serials": "Expected serials: {serials}",
         "port_single": "One port found: {port} · selected automatically.",
         "port_multiple": "Several ports found · choose the correct console adapter from the list.",
@@ -241,7 +240,7 @@ LANG = {
         "review_apply": "Review before applying · {name}",
         "continue_confirm": "Continue to confirmation",
         "confirm_apply_title": "Confirm configuration",
-        "confirm_apply_prompt": "This will send the configuration to cluster {name} ({model}) with management IP {ip} on VLAN {vlan}. The app saves only after read-back succeeds. Continue?",
+        "confirm_apply_prompt": "This will send the configuration to cluster {name} ({model}) with management IP {ip} on VLAN 1000. The app saves only after read-back succeeds. Continue?",
         "confirm_send": "Confirm and send",
         "cancel_action": "Cancel",
         "cancelled": "Cancelled · no configuration commands sent",
@@ -270,7 +269,6 @@ LANG = {
         "apply_done": "Apply step complete. Report: {report}",
         "status_apply_done": "Configuration complete · review the report and confirm SSH from the HYA network",
         "status_apply_needs_review": "Configuration sent · read-back failed; review the report",
-        "status_apply_management_pending": "Phase 2 saved · separate management path is not ready",
         "status_verify_failed": "Verification failed · resolve the items in the report",
         "serial_prompt_title": "Choose chassis",
         "serial_prompt": "Serial number of the chassis connected to console:",
@@ -824,7 +822,7 @@ class MainWindow(QMainWindow):
         role = self.t(role_key) if role_key else cluster["role"]
         details = [f"{role}  ·  {cluster['model']}  ·  ID {cluster['id']}"]
         if cluster.get("vlan1000_ip"):
-            details.append(self.t("vlan_detail", ip=cluster["vlan1000_ip"], vlan=backend.access_management_vlan(cluster)))
+            details.append(self.t("vlan_detail", ip=cluster["vlan1000_ip"]))
         if cluster.get("expected_serials"):
             details.append(self.t("expected_serials", serials=", ".join(cluster["expected_serials"])))
         self.cluster_name.setText(cluster["name"])
@@ -1305,7 +1303,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_action(
             self.t("confirm_apply_title"),
             self.t("confirm_apply_prompt", name=cluster["name"], model=cluster["model"],
-                   ip=cluster.get("vlan1000_ip", ""), vlan=backend.access_management_vlan(cluster)),
+                   ip=cluster.get("vlan1000_ip", "")),
         ):
             self._set_status(self.t("cancelled"))
             return
@@ -1335,7 +1333,6 @@ class MainWindow(QMainWindow):
                 outcome = None
             status = {
                 "apply_completed": "status_apply_done",
-                "apply_saved_management_pending": "status_apply_management_pending",
             }.get(outcome, "status_apply_needs_review")
             self._set_status(self.t(status))
 

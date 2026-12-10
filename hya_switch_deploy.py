@@ -53,7 +53,7 @@ PROFILES: dict[str, dict[str, Any]] = {
     "C9300L-24T-4X": {
         "role": "access",
         "uplinks": ("TenGigabitEthernet1/1/4", "TenGigabitEthernet2/1/4"),
-        "phase_one_management_vlan": 100,
+        "management_in_phase_one": True,
     },
 }
 
@@ -404,10 +404,6 @@ def resolved_sv_interfaces(cluster: dict[str, Any], facts: DeviceFacts) -> tuple
     return results[0], results[1], results[2]
 
 
-def access_management_vlan(cluster: dict[str, Any]) -> int:
-    return PROFILES[cluster["model"]].get("phase_one_management_vlan", 1000)
-
-
 def access_trunk_vlans(cluster: dict[str, Any]) -> set[int]:
     return set(cluster.get("approved_vlans", [1000]))
 
@@ -416,7 +412,7 @@ def access_management_plan(cluster: dict[str, Any]) -> list[str]:
     return [
         "no ip routing",
         "ip default-gateway 10.17.196.1",
-        f"interface Vlan{access_management_vlan(cluster)}",
+        "interface Vlan1000",
         f"ip address {cluster['vlan1000_ip']} 255.255.255.0",
         "no shutdown",
         "exit",
@@ -427,12 +423,11 @@ def access_first_uplink_plan(cluster: dict[str, Any]) -> list[str]:
     vlan_list = ",".join(map(str, sorted(access_trunk_vlans(cluster))))
     profile = PROFILES[cluster["model"]]
     first_uplink = profile["uplinks"][0]
-    mgmt_vlan = profile.get("phase_one_management_vlan")
     return [
         "vtp mode off",
         "vlan 1000",
         "exit",
-        *([f"vlan {mgmt_vlan}", "exit", *access_management_plan(cluster)] if mgmt_vlan else []),
+        *(access_management_plan(cluster) if profile.get("management_in_phase_one") else []),
         "interface Port-channel1",
         "switchport mode trunk",
         f"switchport trunk allowed vlan {vlan_list}",
@@ -453,7 +448,7 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
     second_uplink = profile["uplinks"][1]
     return [
         "configure terminal",
-        *(access_management_plan(cluster) if "phase_one_management_vlan" not in profile else []),
+        *([] if profile.get("management_in_phase_one") else access_management_plan(cluster)),
         "spanning-tree mode rapid-pvst",
         "port-channel load-balance src-dst-ip",
         f"interface {second_uplink}",
@@ -1578,16 +1573,12 @@ def check_access_first_uplink(console: SerialConsole, cluster: dict[str, Any]) -
     if not re.search(r"(?im)^[ \t]*1000[ \t]+.+?[ \t]+active(?:[ \t]|$)", console.command("show vlan id 1000")):
         failures.append("VLAN 1000 active")
     profile = PROFILES[cluster["model"]]
-    if mgmt_vlan := profile.get("phase_one_management_vlan"):
-        svi = f"Vlan{mgmt_vlan}"
-        if not re.search(rf"(?im)^[ \t]*{mgmt_vlan}[ \t]+.+?[ \t]+active(?:[ \t]|$)",
-                         console.command(f"show vlan id {mgmt_vlan}")):
-            failures.append(f"VLAN {mgmt_vlan} active")
-        output = console.command(f"show running-config | section ^interface {svi}$")
+    if profile.get("management_in_phase_one"):
+        output = console.command("show running-config | section ^interface Vlan1000$")
         lines = {line.strip() for line in output.splitlines()}
-        requested = {f"interface {svi}", f"ip address {cluster['vlan1000_ip']} 255.255.255.0"}
+        requested = {"interface Vlan1000", f"ip address {cluster['vlan1000_ip']} 255.255.255.0"}
         if not requested <= lines or "shutdown" in lines:
-            failures.append(svi)
+            failures.append("Vlan1000")
         gateway = console.command("show running-config | include ^ip default-gateway")
         if not re.search(r"(?m)^ip default-gateway 10\.17\.196\.1\s*$", gateway):
             failures.append("gateway 10.17.196.1")
@@ -1950,9 +1941,6 @@ def apply_access(
                 raise AppError(f"Cấu hình dừng tại bước {command!r}. Báo cáo: {report}") from exc
 
         # Read-back checks are limited to CLI state; a real SSH login still needs the HYA account.
-        mgmt_vlan = access_management_vlan(cluster)
-        mgmt_svi = f"Vlan{mgmt_vlan}"
-        separate_management_path = mgmt_vlan not in access_trunk_vlans(cluster)
         checks = [
             ("show ip interface brief", r"(?im)^\s*GigabitEthernet0/0\s+\S+\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show ip ssh", r"(?i)SSH Enabled\s*-\s*version 2\.0|SSH Enabled - version 2"),
@@ -1982,27 +1970,19 @@ def apply_access(
                 check_passed = bool(pattern and re.search(pattern, output))
             if not check_passed:
                 failed_checks.append(command)
-        management_issues: list[str] = []
         if not failed_checks:
             brief = console.command("show ip interface brief")
-            svi_row = rf"(?im)^[ \t]*{mgmt_svi}[ \t]+" + re.escape(cluster["vlan1000_ip"])
-            steps.append(f"Kiểm tra trạng thái {mgmt_svi}")
+            svi_row = r"(?im)^[ \t]*Vlan1000[ \t]+" + re.escape(cluster["vlan1000_ip"])
+            steps.append("Kiểm tra trạng thái Vlan1000")
             if not re.search(svi_row + r"[ \t]+\S+[ \t]+\S+[ \t]+up[ \t]+up[ \t]*$", brief):
-                management_issues.append(f"{mgmt_svi} chưa up/up với IP quản trị.")
+                failed_checks.append("Vlan1000 chưa up/up với IP quản trị.")
             else:
-                ping_command = f"ping 10.17.196.1 source {mgmt_svi}"
+                ping_command = "ping 10.17.196.1 source Vlan1000"
                 steps.append(ping_command)
                 ping = console.command(ping_command, timeout=20)
                 if not re.search(r"Success rate is\s+100 percent", ping, re.IGNORECASE):
-                    management_issues.append(f"{mgmt_svi} chưa tới được gateway 10.17.196.1.")
-            if not separate_management_path:
-                failed_checks.extend(management_issues)
-        if failed_checks:
-            outcome = "apply_needs_review"
-        elif management_issues:
-            outcome = "apply_saved_management_pending"
-        else:
-            outcome = "apply_completed"
+                    failed_checks.append("Vlan1000 chưa tới được gateway 10.17.196.1.")
+        outcome = "apply_needs_review" if failed_checks else "apply_completed"
         if not failed_checks:
             try:
                 console.command("write memory", timeout=45)
@@ -2010,15 +1990,9 @@ def apply_access(
             except AppError as exc:
                 report = save_report(cluster, port, current, [str(exc)], "apply_failed", steps)
                 raise AppError(f"{exc}\nBáo cáo: {report}") from exc
-        report = save_report(cluster, port, current, failed_checks or management_issues, outcome, steps)
+        report = save_report(cluster, port, current, failed_checks, outcome, steps)
         if failed_checks:
             message = "Cấu hình đã gửi; read-back chưa đạt nên chưa lưu: " + ", ".join(failed_checks)
-            if progress_callback:
-                progress_callback(message)
-            else:
-                print(message)
-        elif management_issues:
-            message = "P2 đã lưu. Đường quản trị riêng chưa đạt: " + ", ".join(management_issues)
             if progress_callback:
                 progress_callback(message)
             else:
