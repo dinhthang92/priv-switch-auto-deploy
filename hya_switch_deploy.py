@@ -601,8 +601,8 @@ def access_member_preconfig_plan(
     if not is_access_model(cluster.get("model")):
         raise AppError("Pre-config member chỉ hỗ trợ profile access C9300L.")
     return [
+        "Switch# switch 1 priority 15",
         "configure terminal",
-        "switch 1 priority 15",
         f"ip domain name {domain}",
         "crypto key generate rsa",
         "Nếu hỏi modulus, app nhập 2048; nếu hỏi thay key, app trả lời no.",
@@ -800,6 +800,11 @@ class SerialConsole:
                 return text, "rsa_modulus"
             if re.search(r"(?i)do you really want to replace them\?\s*\[yes/no\]\s*:\s*$", text):
                 return text, "rsa_replace_confirm"
+            if re.search(
+                r"(?is)changing the switch priority.*do you want to continue\?\s*\[confirm\]\s*$",
+                text,
+            ):
+                return text, "switch_priority_confirm"
             if re.search(r"(?i)(?:proceed with reload|system configuration has been modified).*\[confirm\]\s*$", text):
                 return text, "reload_confirm"
             if re.search(r"(?i)(?:username|login|password)\s*:\s*$", text):
@@ -1565,9 +1570,17 @@ def preconfigure_access_member(
             host_keys_before,
         ))
 
+        priority_command = "switch 1 priority 15"
+        priority_label = "Đặt switch priority 15 trong privileged EXEC"
+        console.command(
+            priority_command,
+            progress_label=priority_label,
+            prompt_responses={"switch_priority_confirm": ""},
+        )
+        safe_steps.append(priority_label)
+
         configuration: list[tuple[str, str, bool]] = [
             ("configure terminal", "Vào chế độ cấu hình", False),
-            ("switch 1 priority 15", "Đặt switch priority 15", False),
             (f"ip domain name {domain_name.strip().lower()}", "Đặt domain cho SSH", False),
         ]
         if not has_rsa_host_key:

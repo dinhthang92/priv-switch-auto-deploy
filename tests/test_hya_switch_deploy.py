@@ -293,7 +293,9 @@ Po1 1000-1002,1200
         ).decode() + " hya-mac"
         cluster = {"id": "access-01", "model": "C9300L-24P", "role": "access"}
         plan = app.access_member_preconfig_plan(cluster, "hya-admin", "hya.local", key, "17.16.1")
-        self.assertIn("switch 1 priority 15", plan)
+        self.assertEqual("Switch# switch 1 priority 15", plan[0])
+        self.assertEqual("configure terminal", plan[1])
+        self.assertIn("switch 1 priority 15", plan[0])
         self.assertIn("line console 0", plan)
         self.assertIn("login local", plan)
         self.assertIn("crypto key generate rsa", plan)
@@ -614,6 +616,56 @@ class SerialConsoleTests(unittest.TestCase):
         console.serial = FakeSerial()
         _, state = console._read_until_state(timeout=1)
         self.assertEqual("reload_confirm", state)
+
+    def test_identifies_switch_priority_confirmation_prompt(self):
+        class FakeSerial:
+            def __init__(self):
+                self.data = bytearray(
+                    b"Changing the Switch Priority of Switch Number 1 to 15\r\n"
+                    b"Do you want to continue?[confirm]"
+                )
+
+            @property
+            def in_waiting(self):
+                return len(self.data)
+
+            def read(self, count):
+                result = self.data[:count]
+                del self.data[:count]
+                return bytes(result)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        _, state = console._read_until_state(timeout=0.01)
+
+        self.assertEqual("switch_priority_confirm", state)
+
+    def test_switch_priority_exec_command_answers_its_confirm_prompt(self):
+        class FakeSerial:
+            def __init__(self):
+                self.writes = []
+
+            def reset_input_buffer(self):
+                pass
+
+            def write(self, value):
+                self.writes.append(value)
+
+        console = object.__new__(app.SerialConsole)
+        console.serial = FakeSerial()
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            (
+                "Changing the Switch Priority of Switch Number 1 to 15\n"
+                "Do you want to continue?[confirm]",
+                "switch_priority_confirm",
+            ),
+            ("Switch#", "prompt"),
+        ])
+
+        console.command("switch 1 priority 15", prompt_responses={"switch_priority_confirm": ""})
+
+        self.assertEqual([b"switch 1 priority 15\r", b"\r"], console.serial.writes)
 
     def test_identifies_autoinstall_confirmation_prompt(self):
         class FakeSerial:
@@ -1313,6 +1365,7 @@ class AccessMemberPreconfigTests(unittest.TestCase):
         self.assertNotIn(key_data, serialized)
         commands = [command for command, _ in FakeConsole.all_commands]
         self.assertIn("switch 1 priority 15", commands)
+        self.assertLess(commands.index("switch 1 priority 15"), commands.index("configure terminal"))
         self.assertIn("line console 0", commands)
         self.assertIn("transport input ssh", commands)
         self.assertIn("crypto key generate rsa", commands)
@@ -1321,6 +1374,8 @@ class AccessMemberPreconfigTests(unittest.TestCase):
             {"rsa_modulus": "2048", "rsa_replace_confirm": "no"},
             rsa_call[1]["prompt_responses"],
         )
+        priority_call = next(item for item in FakeConsole.all_commands if item[0] == "switch 1 priority 15")
+        self.assertEqual({"switch_priority_confirm": ""}, priority_call[1]["prompt_responses"])
         secret_command, secret_kwargs = next(
             item for item in FakeConsole.all_commands if item[0].startswith("username hya-admin privilege")
         )
