@@ -21,7 +21,7 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parent
 APP_NAME = "NetDeploy Console"
 APP_AUTHOR = "Viet Thang Dinh"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 
 def packaged_app_data_dir(documents: Path) -> Path:

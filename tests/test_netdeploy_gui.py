@@ -31,7 +31,8 @@ class DesktopWindowTests(unittest.TestCase):
                 self.qt_app.processEvents()
                 self.assertTrue(window.isVisible())
                 self.assertEqual("NetDeploy Console", window.windowTitle())
-                self.assertIn("v1.0.0 · Viet Thang Dinh", window.subtitle_label.text())
+                self.assertIn(f"v{netdeploy_gui.backend.APP_VERSION} · Viet Thang Dinh",
+                              window.subtitle_label.text())
                 self.assertEqual("vi", window.locale)
                 self.assertEqual("Nhận diện switch", window.preflight_button.text())
                 self.assertEqual("Kiểm tra đăng nhập SSH OOB", window.verify_ssh_button.text())

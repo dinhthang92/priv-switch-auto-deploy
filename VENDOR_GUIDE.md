@@ -8,6 +8,7 @@
 
 1. Mở `NetDeploy-Console.app` trên macOS hoặc `NetDeploy-Console.exe` trên Windows. Tiếng Việt là ngôn ngữ mặc định. Ở thanh trên cùng, dùng **Ngôn ngữ** để đổi sang English và **Giao diện** để chọn bố cục phù hợp. Ví dụ, chọn **Console** để đặt nhật ký cạnh cổng console hoặc **Nghiệm thu** để đưa nút kiểm tra lên trước. App ghi nhớ hai lựa chọn cho lần mở tiếp theo.
 2. Trong mục **Tệp inventory** ở cột trái, bấm **Chọn file…** và mở inventory HYA đã duyệt. Inventory mẫu có `enabled: false` nên các cụm hiện **Chưa bật triển khai**. Hãy mở inventory đã duyệt có `enabled: true` cho đúng cụm.
+   Danh sách chỉ hiển thị các cụm trong file đang mở. Inventory mẫu đi kèm có mục Access `C9300L-24T-4X` và ISP `C9300-24T`.
 3. Cắm cáp USB-console rồi bấm **Quét cổng**. Nếu có nhiều cổng, chọn đúng cổng console; app tự chọn nếu chỉ có một. Đèn xanh báo app đã thấy adapter serial. Kết quả nhận diện switch xuất hiện trong **Nhật ký triển khai**.
 4. Chọn đúng cụm theo inventory rồi bấm **Nhận diện switch**. Chỉ tiếp tục khi PID, serial, IOS XE và cổng hiển thị đúng thiết bị đang cắm console. Nếu CLI đang ở `Switch>`, nhập enable secret vào ô che ký tự để app vào chế độ đọc; app cho thử tối đa ba lần và dừng trước cấu hình nếu switch từ chối.
 
@@ -69,6 +70,7 @@ Chọn inventory có `role: "isp"` với serial được duyệt. Bấm **Nhận
 
 1. Open `NetDeploy-Console.app` on macOS or `NetDeploy-Console.exe` on Windows. Vietnamese is the default. Use **Language** to select English and **Appearance** to change the layout. For example, **Console** places the log next to the console controls, and **Handover** puts the verification controls first. The app remembers both choices.
 2. In **Inventory file** on the left, click **Choose file…** and open the HYA-approved inventory. Sample clusters have `enabled: false` and show **Deployment disabled**. Load approved inventory with `enabled: true` for the intended cluster.
+   The cluster list reflects the open file. The bundled sample includes Access `C9300L-24T-4X` and ISP `C9300-24T` entries.
 3. Connect the USB console cable and click **Scan ports**. Select the correct console adapter if several ports appear; the app selects it automatically when there is only one. The green light indicates serial adapter detection. The device identification results appear in the **Deployment log**.
 4. Select the inventory cluster and click **Identify switch**. Continue only when PID, serial, IOS XE, and interfaces match the device connected to the console. If the CLI is at `Switch>`, enter the enable secret in the masked field so the app can enter privileged read mode; it allows up to three attempts and stops before configuration if the switch rejects it.
 

@@ -41,7 +41,14 @@ class InventoryTests(unittest.TestCase):
     def test_example_inventory_is_valid(self):
         clusters = app.load_inventory(Path("inventory.example.json"))
         self.assertEqual(6, len(clusters))
-        self.assertEqual("10.17.196.102", app.get_cluster(clusters, "isp-01")["oob_ip"])
+        optical = app.get_cluster(clusters, "access-02")
+        isp = app.get_cluster(clusters, "isp-01")
+        self.assertEqual("C9300L-24T-4X", optical["model"])
+        self.assertEqual("10.17.196.106", optical["vlan1000_ip"])
+        self.assertEqual("C9300-24T", isp["model"])
+        self.assertEqual("10.17.196.102", isp["oob_ip"])
+        self.assertFalse(optical["enabled"])
+        self.assertFalse(isp["enabled"])
 
     def test_isp_management_ip_defaults_independently_of_access_slot_order(self):
         inventory = json.loads(Path("inventory.example.json").read_text(encoding="utf-8"))

@@ -33,9 +33,9 @@
     },
     {
       "id": "access-02",
-      "name": "Access cluster 02 (example)",
+      "name": "Access 02 / C9300L-24T-4X (example)",
       "role": "access",
-      "model": "C9300L-24P",
+      "model": "C9300L-24T-4X",
       "enabled": false,
       "vlan1000_ip": "10.17.196.106",
       "approved_vlans": [1000],
@@ -53,7 +53,7 @@
     },
     {
       "id": "isp-01",
-      "name": "ISP switch (example)",
+      "name": "ISP / C9300-24T (example)",
       "role": "isp",
       "model": "C9300-24T",
       "enabled": false,
