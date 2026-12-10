@@ -54,7 +54,7 @@ LANG = {
         "port_hint": "Nếu chỉ có một cổng, app tự chọn. Khi có nhiều cổng, chọn đúng adapter console.",
         "actions": "3 · Xem và thao tác",
         "view_config": "Xem cấu hình",
-        "apply_access": "Áp cấu hình access",
+        "apply_access": "P2 · Áp cấu hình stack",
         "preconfig_member": "Pre-config member đầu",
         "stage_svl": "Stage SVL",
         "results": "Kết quả và nhật ký",
@@ -121,7 +121,7 @@ LANG = {
         "cancelled": "Đã hủy · chưa gửi lệnh cấu hình",
         "locked_message": "Cụm ví dụ đang bị khóa. Sửa inventory đã duyệt và bật enabled trước khi triển khai.",
         "need_preflight_apply": "Chạy nhận diện thành công trước khi áp cấu hình.",
-        "busy_apply": "Đang áp dụng cấu hình access",
+        "busy_apply": "Đang chạy P2 cho access stack",
         "busy_preconfig": "Đang pre-config member C9300L",
         "preconfig_title": "Pre-config member C9300L đầu tiên",
         "preconfig_intro": "Chỉ cấu hình member đang nối console: SSH, user local, public key, console/VTY login và priority 15. P1 tắt VTP, tạo VLAN 1000 và thêm uplink member 1 vào Port-channel1 bằng LACP. Đọc preview để xem P1 đặt IP quản trị cho model này hay P2 mới đặt. Nhập một dòng .pub hoặc `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; không nhập fingerprint trần.",
@@ -144,6 +144,7 @@ LANG = {
         "apply_done": "Hoàn tất bước apply. Báo cáo: {report}",
         "status_apply_done": "Đã hoàn tất cấu hình · xem báo cáo và xác nhận SSH từ mạng HYA",
         "status_apply_needs_review": "Đã gửi cấu hình · read-back chưa đạt, cần kiểm tra báo cáo",
+        "status_apply_management_pending": "P2 đã lưu · đường quản trị riêng chưa đạt",
         "status_verify_failed": "Nghiệm thu chưa đạt · xử lý các điều kiện trong báo cáo",
         "serial_prompt_title": "Chọn chassis",
         "serial_prompt": "Serial của chassis đang nối console:",
@@ -179,7 +180,7 @@ LANG = {
         "port_hint": "One port is selected automatically. If several appear, choose the correct console adapter.",
         "actions": "3 · Review and act",
         "view_config": "View configuration",
-        "apply_access": "Apply access config",
+        "apply_access": "P2 · Apply stack configuration",
         "preconfig_member": "Pre-config first member",
         "stage_svl": "Stage SVL",
         "results": "Results and activity",
@@ -246,7 +247,7 @@ LANG = {
         "cancelled": "Cancelled · no configuration commands sent",
         "locked_message": "This sample cluster is locked. Update the approved inventory and set enabled before deployment.",
         "need_preflight_apply": "Run a successful identification before applying configuration.",
-        "busy_apply": "Applying access configuration",
+        "busy_apply": "Running Phase 2 on the access stack",
         "busy_preconfig": "Pre-configuring the C9300L member",
         "preconfig_title": "Pre-configure the first C9300L member",
         "preconfig_intro": "Configures only the member connected to console: SSH, local user, public key, console/VTY login, and priority 15. Phase 1 turns off VTP, creates VLAN 1000, and adds the first member uplink to Port-channel1 with LACP. Review the preview for this model’s management IP settings. Enter one .pub line or `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; do not enter a bare fingerprint.",
@@ -269,6 +270,7 @@ LANG = {
         "apply_done": "Apply step complete. Report: {report}",
         "status_apply_done": "Configuration complete · review the report and confirm SSH from the HYA network",
         "status_apply_needs_review": "Configuration sent · read-back failed; review the report",
+        "status_apply_management_pending": "Phase 2 saved · separate management path is not ready",
         "status_verify_failed": "Verification failed · resolve the items in the report",
         "serial_prompt_title": "Choose chassis",
         "serial_prompt": "Serial number of the chassis connected to console:",
@@ -1325,13 +1327,17 @@ class MainWindow(QMainWindow):
             self.report_button.setEnabled(True)
             self._log(self.t("apply_done", report=report))
             try:
-                outcome = json.loads(report.read_text(encoding="utf-8")).get("outcome")
+                data = json.loads(report.read_text(encoding="utf-8"))
+                outcome = data.get("outcome")
+                for error in data.get("errors", []):
+                    self._log(f"  • {error}")
             except (OSError, json.JSONDecodeError, AttributeError):
                 outcome = None
-            self._set_status(
-                self.t("status_apply_needs_review") if outcome == "apply_needs_review"
-                else self.t("status_apply_done")
-            )
+            status = {
+                "apply_completed": "status_apply_done",
+                "apply_saved_management_pending": "status_apply_management_pending",
+            }.get(outcome, "status_apply_needs_review")
+            self._set_status(self.t(status))
 
         self._start_task(self.t("busy_apply"), task, done)
 

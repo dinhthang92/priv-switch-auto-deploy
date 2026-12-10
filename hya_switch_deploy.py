@@ -1559,6 +1559,15 @@ def run_preflight(
 
 
 VTP_OFF_RE = r"(?im)^VTP Operating Mode[ \t]*:[ \t]*Off[ \t]*$"
+ACCESS_STACK_READY_RE = (
+    r"(?im)^[ \t]*\*?[ \t]*([12])[ \t]+(Active|Standby)\b[^\n]*\bReady[ \t]*$"
+)
+
+
+def access_stack_ready(output: str) -> bool:
+    return {(member, role.lower()) for member, role in re.findall(ACCESS_STACK_READY_RE, output)} == {
+        ("1", "active"), ("2", "standby"),
+    }
 
 
 def check_access_first_uplink(console: SerialConsole, cluster: dict[str, Any]) -> list[str]:
@@ -1606,6 +1615,15 @@ def access_uplinks_bundled(output: str, cluster: dict[str, Any]) -> bool:
         for port, status in re.findall(r"([A-Za-z]+\d+(?:/\d+){1,2})\(([A-Za-z]+)\)", row[1])
     }
     return members == {normalize_iface(port): "P" for port in PROFILES[cluster["model"]]["uplinks"]}
+
+
+def wait_for_access_uplinks(console: SerialConsole, cluster: dict[str, Any]) -> bool:
+    for attempt in range(6):
+        if access_uplinks_bundled(console.command("show etherchannel summary"), cluster):
+            return True
+        if attempt < 5:
+            time.sleep(2)
+    return False
 
 
 def check_access_member_config(
@@ -1918,9 +1936,11 @@ def apply_access(
         errors = validate_device(cluster, current)
         if errors:
             raise AppError("Thiết bị thay đổi hoặc không còn khớp preflight:\n- " + "\n- ".join(errors))
+        if not access_stack_ready(console.command("show switch")):
+            raise AppError("P2 cần member 1 Active và member 2 Standby, cả hai ở trạng thái Ready.")
         missing_phase_one = check_access_first_uplink(console, cluster)
         if missing_phase_one:
-            raise AppError("P1 chưa cấu hình đúng uplink: " + ", ".join(missing_phase_one))
+            raise AppError("P1 chưa đủ cấu hình: " + ", ".join(missing_phase_one))
         for command in plan:
             try:
                 console.command(command)
@@ -1930,40 +1950,59 @@ def apply_access(
                 raise AppError(f"Cấu hình dừng tại bước {command!r}. Báo cáo: {report}") from exc
 
         # Read-back checks are limited to CLI state; a real SSH login still needs the HYA account.
-        mgmt_svi = f"Vlan{access_management_vlan(cluster)}"
+        mgmt_vlan = access_management_vlan(cluster)
+        mgmt_svi = f"Vlan{mgmt_vlan}"
+        separate_management_path = mgmt_vlan not in access_trunk_vlans(cluster)
         checks = [
             ("show ip interface brief", r"(?im)^\s*GigabitEthernet0/0\s+\S+\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show ip ssh", r"(?i)SSH Enabled\s*-\s*version 2\.0|SSH Enabled - version 2"),
-            ("show switch", r"(?ms)(?=.*^\s*\*?\s*1\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)(?=.*^\s*\*?\s*2\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)"),
+            ("show switch", None),
             ("show etherchannel summary", None),
             ("show etherchannel load-balance", r"(?i)src-dst-ip"),
             ("show vtp status", VTP_OFF_RE),
             ("show spanning-tree summary", r"(?im)^Switch is in rapid-pvst mode[ \t]*$"),
-            ("show ip interface brief", rf"(?im)^\s*{mgmt_svi}\s+" + re.escape(cluster["vlan1000_ip"]) + r"\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show running-config | include ^ip default-gateway", r"(?m)^ip default-gateway 10\.17\.196\.1\s*$"),
             ("show interfaces trunk", None),
         ]
         failed_checks: list[str] = []
         for command, pattern in checks:
-            output = console.command(command)
             steps.append(command)
+            if command == "show etherchannel summary":
+                if not wait_for_access_uplinks(console, cluster):
+                    failed_checks.append("Po1 chưa bundle đủ hai uplink LACP.")
+                continue
+            output = console.command(command)
             if command == "show interfaces trunk":
                 actual_vlans = parse_trunk_allowed_vlans(output)
                 expected_vlans = access_trunk_vlans(cluster)
                 check_passed = actual_vlans == expected_vlans
-            elif command == "show etherchannel summary":
-                check_passed = access_uplinks_bundled(output, cluster)
+            elif command == "show switch":
+                check_passed = access_stack_ready(output)
             else:
                 check_passed = bool(pattern and re.search(pattern, output))
             if not check_passed:
                 failed_checks.append(command)
+        management_issues: list[str] = []
         if not failed_checks:
-            ping_command = f"ping 10.17.196.1 source {mgmt_svi}"
-            ping = console.command(ping_command, timeout=20)
-            steps.append(ping_command)
-            if not re.search(r"Success rate is\s+100 percent", ping, re.IGNORECASE):
-                failed_checks.append(ping_command)
-        outcome = "apply_completed" if not failed_checks else "apply_needs_review"
+            brief = console.command("show ip interface brief")
+            svi_row = rf"(?im)^[ \t]*{mgmt_svi}[ \t]+" + re.escape(cluster["vlan1000_ip"])
+            steps.append(f"Kiểm tra trạng thái {mgmt_svi}")
+            if not re.search(svi_row + r"[ \t]+\S+[ \t]+\S+[ \t]+up[ \t]+up[ \t]*$", brief):
+                management_issues.append(f"{mgmt_svi} chưa up/up với IP quản trị.")
+            else:
+                ping_command = f"ping 10.17.196.1 source {mgmt_svi}"
+                steps.append(ping_command)
+                ping = console.command(ping_command, timeout=20)
+                if not re.search(r"Success rate is\s+100 percent", ping, re.IGNORECASE):
+                    management_issues.append(f"{mgmt_svi} chưa tới được gateway 10.17.196.1.")
+            if not separate_management_path:
+                failed_checks.extend(management_issues)
+        if failed_checks:
+            outcome = "apply_needs_review"
+        elif management_issues:
+            outcome = "apply_saved_management_pending"
+        else:
+            outcome = "apply_completed"
         if not failed_checks:
             try:
                 console.command("write memory", timeout=45)
@@ -1971,9 +2010,15 @@ def apply_access(
             except AppError as exc:
                 report = save_report(cluster, port, current, [str(exc)], "apply_failed", steps)
                 raise AppError(f"{exc}\nBáo cáo: {report}") from exc
-        report = save_report(cluster, port, current, failed_checks, outcome, steps)
+        report = save_report(cluster, port, current, failed_checks or management_issues, outcome, steps)
         if failed_checks:
             message = "Cấu hình đã gửi; read-back chưa đạt nên chưa lưu: " + ", ".join(failed_checks)
+            if progress_callback:
+                progress_callback(message)
+            else:
+                print(message)
+        elif management_issues:
+            message = "P2 đã lưu. Đường quản trị riêng chưa đạt: " + ", ".join(management_issues)
             if progress_callback:
                 progress_callback(message)
             else:

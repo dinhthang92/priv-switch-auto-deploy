@@ -1323,6 +1323,54 @@ class AccessApplyTests(unittest.TestCase):
         self.assertIn("ping 10.17.196.1 source Vlan1000", FakeConsole.commands)
         self.assertEqual("write memory", FakeConsole.commands[-1])
 
+    def test_optical_phase_two_saves_only_with_both_uplinks_and_reports_vlan100_separately(self):
+        facts = app.DeviceFacts(
+            "C9300L-24T-4X", ["FOC1234ABCD", "FOC1234WXYZ"], "17.18.03", ["Te1/1/4", "Te2/1/4"],
+        )
+        cluster = {
+            "id": "pilot", "name": "Pilot", "role": "access", "model": facts.pid,
+            "expected_serials": facts.serials, "vlan1000_ip": "10.17.196.105",
+        }
+        for members, expected_outcome in (
+            ("Te1/1/4(P) Te2/1/4(P)", "apply_saved_management_pending"),
+            ("Te1/1/4(P) Te2/1/4(D)", "apply_needs_review"),
+        ):
+            with self.subTest(members=members), tempfile.TemporaryDirectory() as tmp:
+                outputs = {
+                    "show switch": "*1 Active aaaa.aaaa.aaaa 15 V12 Ready\n 2 Standby bbbb.bbbb.bbbb 1 V12 Ready",
+                    "show ip interface brief": (
+                        "GigabitEthernet0/0 192.0.2.25 YES DHCP up up\n"
+                        "Vlan100 10.17.196.105 YES manual up down"
+                    ),
+                    "show ip ssh": "SSH Enabled - version 2.0",
+                    "show etherchannel summary": f"1 Po1(SU) LACP {members}",
+                    "show etherchannel load-balance": "src-dst-ip",
+                    "show vtp status": "VTP Operating Mode : Off",
+                    "show spanning-tree summary": "Switch is in rapid-pvst mode",
+                    "show running-config | include ^ip default-gateway": "ip default-gateway 10.17.196.1",
+                    "show interfaces trunk": "Port Vlans allowed on trunk\nPo1 1000",
+                }
+                console = Mock()
+                console.command.side_effect = lambda command, **kwargs: outputs.get(command, "")
+                with (
+                    patch.object(app, "REPORT_DIR", Path(tmp)),
+                    patch.object(app, "SerialConsole", return_value=console),
+                    patch.object(app, "collect_facts", return_value=facts),
+                    patch.object(app, "check_access_first_uplink", return_value=[]),
+                    patch.object(app.time, "sleep"),
+                ):
+                    report_path = app.apply_access(
+                        cluster, facts, "/dev/fake", confirmation="APPLY pilot",
+                        progress_callback=lambda _message: None,
+                    )
+                report = json.loads(report_path.read_text(encoding="utf-8"))
+                self.assertEqual(expected_outcome, report["outcome"])
+                commands = [call.args[0] for call in console.command.call_args_list]
+                self.assertIn("interface TenGigabitEthernet2/1/4", commands)
+                self.assertNotIn("interface TenGigabitEthernet1/1/4", commands)
+                self.assertNotIn("interface Vlan100", commands)
+                self.assertEqual(expected_outcome == "apply_saved_management_pending", "write memory" in commands)
+
 
 FIRST_UPLINK_OUTPUTS = {
     "show vtp status": "VTP Operating Mode                : Off",

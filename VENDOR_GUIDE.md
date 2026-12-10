@@ -29,8 +29,8 @@ P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN
 
 1. Kiểm tra inventory có đúng hai serial member, IP quản trị đúng thứ tự `.105`, `.106`, `.107`, và danh sách VLAN trunk đã duyệt.
 2. Nối console vào stack đã hình thành; nhận diện phải thấy đúng hai serial trong inventory và hai uplink của model. `C9300L-24P` dùng `Gi1/0/24` và `Gi2/0/24`. `C9300L-24T-4X` dùng `Te1/1/4` và `Te2/1/4`.
-3. Bấm **Xem cấu hình**, rà soát IP/gateway/VLAN/uplink; sau đó bấm **Áp cấu hình access** và chọn **Xác nhận và gửi lệnh**.
-4. P2 áp Layer 2, Rapid PVST và load-balance `src-dst-ip`. App lấy thông số interface và VLAN của cụm từ inventory và profile phần cứng. App đọc lại chế độ STP/VTP, trạng thái member, bundle, VLAN, gateway và OOB trước khi lưu.
+3. Bấm **Xem cấu hình**, rà soát IP/gateway/VLAN/uplink; sau đó bấm **P2 · Áp cấu hình stack** và chọn **Xác nhận và gửi lệnh**.
+4. P2 kiểm tra P1 và chờ cả hai member Ready. Với pilot, P2 chỉ cấu hình `Te2/1/4` vào Po1, Rapid PVST và load-balance `src-dst-ip`. App chỉ lưu sau khi xác nhận cả hai uplink đã bundle, Po1 trunk đúng VLAN, và OOB/SSHv2 hoạt động. `Vlan100` và gateway của pilot được kiểm tra riêng. Nếu Po1 đạt nhưng chưa có đường VLAN 100, báo cáo ghi P2 đã lưu và đường quản trị đang chờ nghiệm thu.
 5. Xác nhận từ mạng quản trị HYA rằng SSH tới IP quản trị của cụm truy cập được. IP `GigabitEthernet0/0` là OOB riêng.
 
 ### 4. C9500 StackWise Virtual
@@ -85,8 +85,8 @@ Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a tr
 
 1. Confirm inventory has exactly two member serials, the correct management address in `.105`, `.106`, `.107` order, and approved trunk VLANs.
 2. Connect the console to the formed stack. Identification must show both expected chassis serials and the two uplinks for the model. `C9300L-24P` uses `Gi1/0/24` and `Gi2/0/24`. `C9300L-24T-4X` uses `Te1/1/4` and `Te2/1/4`.
-3. Click **View configuration**, review IP/gateway/VLAN/uplinks, then click **Apply access config** and select **Confirm and send**.
-4. Phase 2 applies Layer 2, Rapid PVST, and `src-dst-ip` load balancing. The app uses inventory and model profiles for each cluster's interface and VLAN settings. It reads back STP/VTP modes, member, bundle, VLAN, gateway, and OOB status before saving.
+3. Click **View configuration**, review IP/gateway/VLAN/uplinks, then click **P2 · Apply stack configuration** and select **Confirm and send**.
+4. Phase 2 verifies Phase 1 and checks that both members are Ready. On the pilot, it adds `Te2/1/4` to Po1 and applies Rapid PVST and `src-dst-ip` load balancing. The app saves after both uplinks bundle and the trunk, OOB, and SSHv2 checks pass. It tests the pilot’s `Vlan100` gateway separately and reports it as pending if the separate VLAN 100 path is unavailable.
 5. Confirm from the HYA management network that SSH to the cluster management address works. `GigabitEthernet0/0` is the separate OOB path.
 
 ### 4. C9500 StackWise Virtual
