@@ -1,4 +1,4 @@
-"""Appearance options for the HYA desktop workspace."""
+"""Appearance options for the NetDeploy Console workspace."""
 
 from dataclasses import dataclass
 

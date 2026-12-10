@@ -1,10 +1,10 @@
-# Network Deploy — Đặc tả app triển khai switch theo model
+# NetDeploy Console — Đặc tả app triển khai switch theo model
 
 ## Bản app hiện có
 
-[Mở hướng dẫn thao tác có ảnh và mũi tên (PDF)](docs/Network-Deploy-Huong-dan.pdf).
+[Mở hướng dẫn thao tác có ảnh và mũi tên (PDF)](docs/NetDeploy-Console-Huong-dan.pdf).
 
-Repo có app desktop mở cửa sổ trong `hya_gui.py` và backend triển khai trong `hya_switch_deploy.py`. Giao diện hỗ trợ Tiếng Việt và English, mặc định Tiếng Việt; lựa chọn ngôn ngữ được lưu trên máy. Cửa sổ cho chọn inventory/cụm, quét cổng console, nhận diện PID/serial/IOS XE/interface, xem trước lệnh và xác nhận trước khi áp. Với C9300L, app có luồng pre-config riêng cho member đầu tiên trước khi ghép stack; tạo user local, SSHv2, public key, login local cho VTY/console, priority 15 và OOB DHCP. App có thể lưu cấu hình sau read-back rồi reload riêng và đọc lại sau boot. Luồng access stack hai member áp VLAN/SVI/Port-channel; C9500 stage SVL/DAD từng chassis, nghiệm thu cặp sau reboot. Báo cáo JSON không chứa mật khẩu, password hash hoặc public key.
+Repo có app desktop mở cửa sổ trong `netdeploy_gui.py` và backend triển khai trong `netdeploy.py`. Giao diện hỗ trợ Tiếng Việt và English, mặc định Tiếng Việt; lựa chọn ngôn ngữ được lưu trên máy. Cửa sổ cho chọn inventory/cụm, quét cổng console, nhận diện PID/serial/IOS XE/interface, xem trước lệnh và xác nhận trước khi áp. Với C9300L, app có luồng pre-config riêng cho member đầu tiên trước khi ghép stack; tạo user local, SSHv2, public key, login local cho VTY/console, priority 15 và OOB DHCP. App có thể lưu cấu hình sau read-back rồi reload riêng và đọc lại sau boot. Luồng access stack hai member áp VLAN/SVI/Port-channel; C9500 stage SVL/DAD từng chassis, nghiệm thu cặp sau reboot. Báo cáo JSON không chứa mật khẩu, password hash hoặc public key.
 
 ### Cài và chạy
 
@@ -20,10 +20,10 @@ Sửa `inventory.json` bằng dữ liệu thật. Các cụm ví dụ đang `ena
 Trước pilot C9500, điền các danh sách `approved_transceivers` cho từng số cổng bằng đúng PID optic được HYA duyệt. App đọc PID và nominal speed của optic qua console; profile hiện đòi 100G cho SVL và 25G cho DAD. Nếu thiếu danh sách hoặc không đọc được/không khớp optic, preflight sẽ dừng trước khi tạo plan cấu hình.
 
 ```sh
-python hya_gui.py
+python netdeploy_gui.py
 ```
 
-Khi mở app lần đầu, inventory ví dụ được chép vào `Documents/Network Deploy/inventory.json` và các cụm mẫu hiện **Chưa bật triển khai** vì có `enabled: false`. Bản nâng cấp tiếp tục đọc thư mục dữ liệu cũ nếu thư mục mới chưa có dữ liệu. Bản đã đóng gói đọc file này; chọn **Tải lại** sau khi sửa hoặc chọn inventory khác bằng nút **Chọn file**. Chọn cụm, quét/chọn cổng console, bấm nhận diện và xác nhận PID/serial trước khi pre-config. Nếu console đang ở initial configuration dialog, app tự trả lời `no`; nếu IOS XE yêu cầu enable secret đầu tiên, app mở hai ô nhập che ký tự, cho nhập lại tối đa ba lần nếu hai giá trị không trùng hoặc switch hỏi lại. Nếu lần chạy trước dừng khi IOS XE đang ở prompt `Confirm enable secret`, app xin nhập lại secret một lần trong ô che ký tự để tiếp tục từ đúng bước đang chờ. Với Catalyst 9300 IOS XE 17.7+, secret cần 10–32 ký tự gồm chữ hoa, chữ thường và chữ số, không chứa từ `cisco`. App xử lý `Press RETURN to get started`, initial configuration và prompt kết thúc autoinstall trước khi đọc CLI. Nếu CLI đang ở `Switch>`, app hỏi enable secret trong ô che ký tự và cho thử tối đa ba lần; nếu switch từ chối cả ba, app dừng mà không gửi lệnh cấu hình. Secret không được lưu trong inventory, log hoặc báo cáo.
+Khi mở app lần đầu, inventory ví dụ được chép vào `Documents/NetDeploy Console/inventory.json` và các cụm mẫu hiện **Chưa bật triển khai** vì có `enabled: false`. Bản nâng cấp tiếp tục đọc thư mục dữ liệu cũ nếu thư mục mới chưa có dữ liệu. Bản đã đóng gói đọc file này; chọn **Tải lại** sau khi sửa hoặc chọn inventory khác bằng nút **Chọn file**. Chọn cụm, quét/chọn cổng console, bấm nhận diện và xác nhận PID/serial trước khi pre-config. Nếu console đang ở initial configuration dialog, app tự trả lời `no`; nếu IOS XE yêu cầu enable secret đầu tiên, app mở hai ô nhập che ký tự, cho nhập lại tối đa ba lần nếu hai giá trị không trùng hoặc switch hỏi lại. Nếu lần chạy trước dừng khi IOS XE đang ở prompt `Confirm enable secret`, app xin nhập lại secret một lần trong ô che ký tự để tiếp tục từ đúng bước đang chờ. Với Catalyst 9300 IOS XE 17.7+, secret cần 10–32 ký tự gồm chữ hoa, chữ thường và chữ số, không chứa từ `cisco`. App xử lý `Press RETURN to get started`, initial configuration và prompt kết thúc autoinstall trước khi đọc CLI. Nếu CLI đang ở `Switch>`, app hỏi enable secret trong ô che ký tự và cho thử tối đa ba lần; nếu switch từ chối cả ba, app dừng mà không gửi lệnh cấu hình. Secret không được lưu trong inventory, log hoặc báo cáo.
 
 Với member C9300L đầu tiên, nút **P1 · Chuẩn bị member đầu** chỉ bật khi app nhận diện đúng một chassis thuộc profile Access và PID khớp inventory. Điền username gắn với key, domain SSH đã được HYA phê duyệt và một dòng OpenSSH `.pub` hoặc Cisco key-hash dạng `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; fingerprint trần không đủ vì thiếu loại key. App hiển thị lệnh đã che key/secret; lệnh `switch 1 priority 15` chạy ở privileged EXEC (`Switch#`) trước khi vào `configure terminal`, rồi tiếp tục bằng nút **Xác nhận và gửi lệnh** và nhập mật khẩu user hai lần trong ô bảo mật. App đọc lại từng mục rồi mới `write memory`. Cấu hình được đánh dấu theo serial để nút **Khởi động lại và kiểm tra** có thể chạy riêng; thao tác reload có hộp thoại xác nhận riêng, chờ thiết bị khởi động, đăng nhập lại qua console và xác nhận user/SSH/priority. `write memory` chỉ lưu running-config thành startup-config; chỉ nút reload mới khởi động lại switch.
 
@@ -33,7 +33,7 @@ Với member C9300L đầu tiên, nút **P1 · Chuẩn bị member đầu** ch�
 
 ### Đóng gói
 
-`build_macos.sh` tạo cửa sổ app `dist/Network-Deploy.app` cho kiến trúc macOS đang chạy; `build_windows.ps1` tạo cửa sổ app `.exe` khi chạy trên Windows. Mỗi nền tảng cần build trên chính nền tảng đó. Sau khi build, app không cần kết nối mạng; console USB vẫn cần driver phù hợp trên máy vendor.
+`build_macos.sh` tạo cửa sổ app `dist/NetDeploy-Console.app` cho kiến trúc macOS đang chạy; `build_windows.ps1` tạo cửa sổ app `.exe` khi chạy trên Windows. Mỗi nền tảng cần build trên chính nền tảng đó. Sau khi build, app không cần kết nối mạng; console USB vẫn cần driver phù hợp trên máy vendor.
 
 GitHub Actions chạy test và build cả macOS/Windows khi push lên `main`; file app được giữ dưới dạng workflow artifact trong 30 ngày.
 
@@ -65,7 +65,7 @@ App hỗ trợ vendor triển khai switch theo cụm trong inventory, tự nhậ
 | Server | `C9500-24Y4C` | Hai chassis StackWise Virtual. Mỗi chassis dùng `Hu25` và `Hu26` cho SVL; cổng SFP28 số `24` cho DAD. |
 | Access | `C9300L-24P` | StackWise-320. Dùng `Gi1/0/24` và `Gi2/0/24` vào `Port-channel1` với LACP `active`; trunk mang tối thiểu VLAN `1000`. |
 | Access pilot | `C9300L-24T-4X` | StackWise-320. Dùng `TenGigabitEthernet1/1/4` ở P1 và `TenGigabitEthernet2/1/4` ở P2, cùng vào `Port-channel1` bằng LACP active. P1 đặt IP quản trị trên `Vlan1000`, gateway `10.17.196.1`. |
-| ISP switch | `C9300-24T` | Dùng cổng quang `TenGigabitEthernet1/1/8` ở P1 và `TenGigabitEthernet2/1/8` ở P2, cùng vào `Port-channel1` bằng LACP active. P1 đặt `Vlan1000` tại `10.17.196.102/24`, gateway `10.17.196.1`. |
+| ISP switch | `C9300-24T` | Cấu hình IP tĩnh `10.17.196.102/24` trực tiếp trên `GigabitEthernet0/0` trong `Mgmt-vrf` với `no shutdown`. Luồng ISP chỉ gửi lệnh cho cổng quản trị. |
 
 Các tên như `Hu49`, `Hu25` và số cổng SFP28 trong bảng là chỉ số profile. Trước khi cấu hình, app lấy tên interface đầy đủ từ từng chassis/member, xác nhận interface tồn tại và kiểm tra tốc độ, loại transceiver theo profile. Không áp cấu hình SVL/DAD khi thiếu cổng hoặc thông số quang không đạt.
 
@@ -82,10 +82,13 @@ Sơ đồ Server dùng đúng số cổng của `C9500-24Y4C`; không dùng sơ 
 - Mật khẩu chỉ được dùng cho phiên cấu hình/kiểm tra cần thiết. Không ghi mật khẩu hoặc password hash vào log, báo cáo hay file inventory.
 - Báo cáo chỉ ghi kết quả kiểm tra SSH, không ghi thông tin xác thực.
 
+### ISP C9300-24T
+
+Chọn cụm có `role: "isp"` và một hoặc hai serial đã kiểm kê. Có thể bỏ trường `oob_ip` để dùng mặc định `10.17.196.102/24`. Sau khi nhận diện đạt, bấm **Cấu hình Gi0/0** để xem trước và xác nhận lệnh. App đọc lại IP, VRF và trạng thái admin trước khi lưu.
+
 ### Access VLAN và uplink
 
 - Cụm access đầu tiên nhận `10.17.196.105/24` trên `Vlan1000`; các cụm tiếp theo lần lượt nhận `.106`, `.107` theo thứ tự cố định trong inventory.
-- Profile ISP `C9300-24T` dành riêng `10.17.196.102/24`. Có thể bỏ trường `vlan1000_ip` để app lấy địa chỉ mặc định của profile. Cụm ISP không chiếm vị trí trong dải `.105–.107`.
 - Default gateway là `10.17.196.1`; profile access hoạt động ở Layer 2.
 - P1 tạo `Port-channel1` và cấu hình uplink member 1. P2 thêm uplink member 2 vào cùng channel group với LACP `active`. Cổng cụ thể theo model trong bảng trên.
 - Pilot `C9300L-24T-4X` đặt IP `Vlan1000` ở P1 và kiểm tra lại ở P2. Profile `C9300L-24P` đặt IP `Vlan1000` ở P2.

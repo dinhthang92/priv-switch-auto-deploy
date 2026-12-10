@@ -54,11 +54,10 @@
     {
       "id": "isp-01",
       "name": "ISP switch (example)",
-      "role": "access",
+      "role": "isp",
       "model": "C9300-24T",
       "enabled": false,
-      "vlan1000_ip": "10.17.196.102",
-      "approved_vlans": [1000],
+      "oob_ip": "10.17.196.102",
       "expected_serials": []
     }
   ]

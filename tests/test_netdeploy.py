@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-import hya_switch_deploy as app
+import netdeploy as app
 
 
 VERSION = """Cisco IOS XE Software, Version 17.12.04
@@ -28,7 +28,7 @@ class InventoryTests(unittest.TestCase):
     def test_packaged_app_uses_existing_data_under_previous_product_name(self):
         with tempfile.TemporaryDirectory() as temp:
             documents = Path(temp)
-            current = documents / "Network Deploy"
+            current = documents / "NetDeploy Console"
             previous = documents / "HYA Switch Deploy"
             self.assertEqual(current, app.packaged_app_data_dir(documents))
             current.mkdir()
@@ -41,24 +41,30 @@ class InventoryTests(unittest.TestCase):
     def test_example_inventory_is_valid(self):
         clusters = app.load_inventory(Path("inventory.example.json"))
         self.assertEqual(6, len(clusters))
-        self.assertEqual("10.17.196.102", app.get_cluster(clusters, "isp-01")["vlan1000_ip"])
+        self.assertEqual("10.17.196.102", app.get_cluster(clusters, "isp-01")["oob_ip"])
 
     def test_isp_management_ip_defaults_independently_of_access_slot_order(self):
         inventory = json.loads(Path("inventory.example.json").read_text(encoding="utf-8"))
         isp = inventory["clusters"].pop()
-        del isp["vlan1000_ip"]
+        del isp["oob_ip"]
         inventory["clusters"].insert(2, isp)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "inventory.json"
             path.write_text(json.dumps(inventory), encoding="utf-8")
             clusters = app.load_inventory(path)
-            self.assertEqual("10.17.196.102", app.get_cluster(clusters, "isp-01")["vlan1000_ip"])
+            self.assertEqual("10.17.196.102", app.get_cluster(clusters, "isp-01")["oob_ip"])
             self.assertEqual("10.17.196.105", app.get_cluster(clusters, "access-01")["vlan1000_ip"])
-            isp["vlan1000_ip"] = "10.17.196.105"
+            isp.update(role="access", vlan1000_ip="10.17.196.102")
+            path.write_text(json.dumps(inventory), encoding="utf-8")
+            legacy = app.get_cluster(app.load_inventory(path), "isp-01")
+            self.assertEqual("isp", legacy["role"])
+            self.assertNotIn("vlan1000_ip", legacy)
+            del isp["vlan1000_ip"]
+            isp["oob_ip"] = "10.17.196.105"
             path.write_text(json.dumps(inventory), encoding="utf-8")
             with self.assertRaisesRegex(app.AppError, r"ISP.*10\.17\.196\.102"):
                 app.load_inventory(path)
-            isp["vlan1000_ip"] = "10.17.196.102"
+            isp["oob_ip"] = "10.17.196.102"
             inventory["clusters"].append(dict(isp, id="isp-02"))
             path.write_text(json.dumps(inventory), encoding="utf-8")
             with self.assertRaisesRegex(app.AppError, r"10\.17\.196\.102 đã được cấp"):
@@ -121,7 +127,7 @@ class InventoryTests(unittest.TestCase):
 
 
 class RecognitionTests(unittest.TestCase):
-    def test_isp_recognition_requires_exact_chassis_and_ten_gigabit_uplinks(self):
+    def test_isp_recognition_requires_exact_chassis_and_management_port(self):
         version = "Cisco IOS XE Software, Version 17.12.04\n"
         inventory = (
             'NAME: "Switch 1", DESCR: "Chassis"\n'
@@ -132,12 +138,12 @@ class RecognitionTests(unittest.TestCase):
             'PID: C9300-24T, VID: V01, SN: FOCISP00002\n'
         )
         interfaces = "Te1/1/8 connected\nTe2/1/8 connected\nTe2/1/4 connected\n"
-        cluster = {"role": "access", "model": "C9300-24T", "expected_serials": ["FOCISP00001", "FOCISP00002"]}
-        facts = app.parse_facts(version, inventory, interfaces)
+        cluster = {"role": "isp", "model": "C9300-24T", "expected_serials": ["FOCISP00001", "FOCISP00002"]}
+        facts = app.parse_facts(version, inventory, interfaces, "GigabitEthernet0/0 unassigned YES unset down down")
         self.assertEqual("C9300-24T", facts.pid)
         self.assertEqual([], app.validate_device(cluster, facts))
-        wrong_ports = app.parse_facts(version, inventory, interfaces.replace("Te2/1/8", "Gi2/1/8"))
-        self.assertTrue(any("TenGigabitEthernet2/1/8" in error for error in app.validate_device(cluster, wrong_ports)))
+        missing_oob = app.parse_facts(version, inventory, interfaces)
+        self.assertIn("Thiếu interface quản trị Gi0/0.", app.validate_device(cluster, missing_oob))
         mixed_inventory = inventory.replace("C9300-24T, VID: V01, SN: FOCISP00002", "C9300L-24T-4X, VID: V01, SN: FOCISP00002")
         self.assertIsNone(app.parse_facts(version, mixed_inventory, interfaces).pid)
         self.assertIsNone(app.parse_facts(version + "Model Number: C9300-24T-UNSUPPORTED", "", interfaces).pid)
@@ -367,20 +373,13 @@ Po1 1000-1002,1200
             "1 Po1(SU) LACP Te1/1/4(P) Te2/1/4(P) Gi1/0/24(D)", cluster
         ))
 
-    def test_isp_phases_configure_vlan1000_once_and_only_port_eight_on_each_member(self):
+    def test_isp_plan_has_only_static_management_interface_commands(self):
         cluster = app.get_cluster(app.load_inventory(Path("inventory.example.json")), "isp-01")
-        first = app.access_first_uplink_plan(cluster)
-        second = app.access_config_plan(cluster)
-        self.assertIn("ip address 10.17.196.102 255.255.255.0", first)
-        self.assertIn("ip default-gateway 10.17.196.1", first)
-        self.assertIn("interface TenGigabitEthernet1/1/8", first)
-        self.assertIn("interface TenGigabitEthernet2/1/8", second)
-        self.assertNotIn("interface TenGigabitEthernet2/1/8", first)
-        self.assertNotIn("interface TenGigabitEthernet1/1/8", second)
-        self.assertNotIn("interface Vlan1000", second)
-        self.assertIn("switchport trunk allowed vlan 1000", second)
-        self.assertTrue(app.access_uplinks_bundled("1 Po1(SU) LACP Te1/1/8(P) Te2/1/8(P)", cluster))
-        self.assertFalse(app.access_uplinks_bundled("1 Po1(SU) LACP Te1/1/8(P) Te2/1/4(P)", cluster))
+        self.assertEqual(
+            ["configure terminal", "interface GigabitEthernet0/0", "vrf forwarding Mgmt-vrf",
+             "ip address 10.17.196.102 255.255.255.0", "no shutdown", "end"],
+            app.isp_config_plan(cluster),
+        )
 
     def test_svl_plan_refuses_unapproved_domain(self):
         cluster = {"id": "core", "model": "C9500-48Y4C"}
@@ -407,9 +406,9 @@ Po1 1000-1002,1200
         key_blob = lambda value: len(value).to_bytes(4, "big") + value
         key = "ssh-ed25519 " + base64.b64encode(
             key_blob(b"ssh-ed25519") + key_blob(b"x" * 32)
-        ).decode() + " hya-mac"
+        ).decode() + " example-client"
         cluster = {"id": "access-01", "model": "C9300L-24P", "role": "access"}
-        plan = app.access_member_preconfig_plan(cluster, "hya-admin", "hya.local", key, "17.16.1")
+        plan = app.access_member_preconfig_plan(cluster, "net-admin", "example.net", key, "17.16.1")
         self.assertEqual("Switch# switch 1 priority 15", plan[0])
         self.assertEqual("configure terminal", plan[1])
         self.assertIn("switch 1 priority 15", plan[0])
@@ -468,7 +467,7 @@ Po1 1000-1002,1200
         fingerprint = "1337F6D8571153F88DA8CDA2A86C8716"
         plan = app.access_member_preconfig_plan(
             {"id": "pilot", "model": "C9300L-24T-4X", "role": "access", "vlan1000_ip": "10.17.196.105"},
-            "vietthang.dinh.adm", "hya.local",
+            "vietthang.dinh.adm", "example.net",
             f"ssh-ed25519 {fingerprint}", "17.18.03",
         )
         self.assertIn("key-hash ssh-ed25519 <fingerprint được che khỏi log>", plan)
@@ -614,12 +613,12 @@ class SerialConsoleTests(unittest.TestCase):
         console.serial = FakeSerial()
         console.progress_callback = None
         console._read_until_state = Mock(return_value=(
-            "Switch#username hya-admin secret 0 value\n% Invalid input\nSwitch#",
+            "Switch#username net-admin secret 0 value\n% Invalid input\nSwitch#",
             "prompt",
         ))
 
         with self.assertRaisesRegex(app.AppError, "thông tin bảo mật") as caught:
-            console.command("username hya-admin secret 0 value", sensitive=True)
+            console.command("username net-admin secret 0 value", sensitive=True)
         self.assertNotIn("Invalid input", str(caught.exception))
 
     def test_run_preflight_saves_report_when_console_command_fails(self):
@@ -1326,7 +1325,7 @@ class SshVerificationTests(unittest.TestCase):
 
         client = Mock()
         with patch.object(app.paramiko if hasattr(app, "paramiko") else paramiko, "SSHClient", return_value=client):
-            app.verify_ssh_login("192.0.2.10", "hya-admin", "not-recorded")
+            app.verify_ssh_login("192.0.2.10", "net-admin", "not-recorded")
         client.load_system_host_keys.assert_called_once_with()
         policy = client.set_missing_host_key_policy.call_args.args[0]
         self.assertIsInstance(policy, paramiko.RejectPolicy)
@@ -1342,7 +1341,7 @@ class SshVerificationTests(unittest.TestCase):
         client.connect.side_effect = paramiko.SSHException("sensitive-auth-detail")
         with patch.object(paramiko, "SSHClient", return_value=client):
             with self.assertRaises(app.AppError) as raised:
-                app.verify_ssh_login("192.0.2.10", "hya-admin", "sensitive-auth-detail")
+                app.verify_ssh_login("192.0.2.10", "net-admin", "sensitive-auth-detail")
         self.assertNotIn("sensitive-auth-detail", str(raised.exception))
         client.close.assert_called_once_with()
 
@@ -1365,13 +1364,13 @@ class SshVerificationTests(unittest.TestCase):
                 patch.object(app, "verify_ssh_login") as login,
             ):
                 result, errors, report_path = app.verify_ssh_oob(
-                    cluster, "/dev/fake", "hya-admin", "secret-value",
+                    cluster, "/dev/fake", "net-admin", "secret-value",
                 )
             self.assertIs(result, facts)
             self.assertEqual([], errors)
-            login.assert_called_once_with("192.0.2.25", "hya-admin", "secret-value", None)
+            login.assert_called_once_with("192.0.2.25", "net-admin", "secret-value", None)
             report = report_path.read_text(encoding="utf-8")
-            self.assertNotIn("hya-admin", report)
+            self.assertNotIn("net-admin", report)
             self.assertNotIn("secret-value", report)
             self.assertIn('"credentials_recorded": false', report)
 
@@ -1504,49 +1503,37 @@ class AccessApplyTests(unittest.TestCase):
                 self.assertNotIn("interface Vlan1000", commands)
                 self.assertEqual(expected_outcome == "apply_completed", "write memory" in commands)
 
-    def test_isp_phase_two_verifies_102_and_saves_after_readback(self):
+    def test_isp_apply_saves_only_when_management_address_and_no_shutdown_are_verified(self):
         cluster = app.get_cluster(app.load_inventory(Path("inventory.example.json")), "isp-01")
-        facts = app.DeviceFacts("C9300-24T", ["FOCISP00001", "FOCISP00002"], "17.12.04",
-                                ["Te1/1/8", "Te2/1/8"])
+        facts = app.DeviceFacts("C9300-24T", ["FOCISP00001"], "17.12.04", ["Gi0/0"])
         cluster.update(enabled=True, expected_serials=facts.serials)
-        gateway = "ip default-gateway 10.17.196.1"
-        outputs = {
-            "show switch": "*1 Active aaaa.aaaa.aaaa 15 V01 Ready\n 2 Standby bbbb.bbbb.bbbb 1 V01 Ready",
-            "show vtp status": "VTP Operating Mode : Off",
-            "show vlan id 1000": "1000 VLAN1000 active",
-            "show running-config | section ^interface Vlan1000$":
-                "interface Vlan1000\n ip address 10.17.196.102 255.255.255.0",
-            "show running-config | include ^ip default-gateway": gateway,
-            "show running-config | section ^interface Port-channel1$":
-                "interface Port-channel1\n switchport mode trunk\n switchport trunk allowed vlan 1000",
-            "show running-config | section ^interface TenGigabitEthernet1/1/8$":
-                "interface TenGigabitEthernet1/1/8\n switchport mode trunk\n switchport trunk allowed vlan 1000"
-                "\n channel-group 1 mode active",
-            "show ip interface brief":
-                "GigabitEthernet0/0 192.0.2.10 YES DHCP up up\nVlan1000 10.17.196.102 YES manual up up",
-            "show ip ssh": "SSH Enabled - version 2.0",
-            "show etherchannel summary": "1 Po1(SU) LACP Te1/1/8(P) Te2/1/8(P)",
-            "show etherchannel load-balance": "src-dst-ip",
-            "show spanning-tree summary": "Switch is in rapid-pvst mode",
-            "show interfaces trunk": "Port Vlans allowed on trunk\nPo1 1000",
-            app.ACCESS_PHASE_TWO_READBACK: "\n".join(app.ACCESS_PHASE_TWO_DEFAULTS),
-            "ping 10.17.196.1 source Vlan1000": "Success rate is 100 percent (5/5)",
-        }
-        console = Mock()
-        console.command.side_effect = lambda command, **kwargs: outputs.get(command, "")
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            patch.object(app, "SerialConsole", return_value=console),
-            patch.object(app, "collect_facts", return_value=facts),
+        for address, admin_state, expected in (
+            ("10.17.196.102", "up", "apply_completed"),
+            ("10.17.196.102", "down", "apply_completed"),
+            ("10.17.196.102", "administratively down", "apply_needs_review"),
+            ("10.17.196.105", "up", "apply_needs_review"),
         ):
-            with patch.object(app, "REPORT_DIR", Path(tmp)):
-                path = app.apply_access(cluster, facts, "/dev/demo", confirmation="APPLY isp-01",
-                                        progress_callback=lambda _message: None)
-                report = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual("apply_completed", report["outcome"])
-        self.assertEqual("write memory", console.command.call_args.args[0])
-        self.assertIn(call("interface TenGigabitEthernet2/1/8"), console.command.call_args_list)
-        self.assertNotIn(call("interface TenGigabitEthernet1/1/8"), console.command.call_args_list)
+            with self.subTest(address=address, admin_state=admin_state), tempfile.TemporaryDirectory() as tmp:
+                config_check = "show running-config | section ^interface GigabitEthernet0/0$"
+                outputs = {
+                    config_check: "interface GigabitEthernet0/0\n vrf forwarding Mgmt-vrf"
+                                  f"\n ip address {address} 255.255.255.0",
+                    "show ip interface brief": f"GigabitEthernet0/0 {address} YES manual {admin_state} down",
+                }
+                console = Mock()
+                console.command.side_effect = lambda command, **kwargs: outputs.get(command, "")
+                with (
+                    patch.object(app, "SerialConsole", return_value=console),
+                    patch.object(app, "collect_facts", return_value=facts),
+                    patch.object(app, "REPORT_DIR", Path(tmp)),
+                ):
+                    path = app.apply_isp(cluster, facts, "/dev/demo", confirmation="APPLY isp-01")
+                    report = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(expected, report["outcome"])
+                self.assertIn(call("no shutdown"), console.command.call_args_list)
+                self.assertEqual(expected == "apply_completed",
+                                 call("write memory", timeout=45) in console.command.call_args_list)
+
 
 
 FIRST_UPLINK_OUTPUTS = {
@@ -1594,19 +1581,19 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                 self.calls += 1
                 self.all_commands.append((command, kwargs))
                 if command == "show crypto key mypubkey rsa":
-                    return "No RSA key pair is present" if self.calls < 30 else "Key name: Switch.hya.local\nKey Data: 123"
+                    return "No RSA key pair is present" if self.calls < 30 else "Key name: Switch.example.net\nKey Data: 123"
                 if command == "show ip ssh":
                     return "SSH Enabled - version 2.0"
                 if command == "show switch":
                     return "*1 Active 0000.0000.0001 15 V12 Ready"
                 if command.startswith("show running-config | include ^username"):
-                    return "username hya-admin privilege 15 secret 9 HASHED"
+                    return "username net-admin privilege 15 secret 9 HASHED"
                 if command == "show running-config | section line vty":
                     return "line vty 0 15\n login local\n transport input ssh"
                 if command == "show running-config | section line con 0":
                     return "line con 0\n login local"
                 if command == "show running-config | section ip ssh pubkey-chain":
-                    return f"username hya-admin\n key-string {key_data}"
+                    return f"username net-admin\n key-string {key_data}"
                 if command == "show running-config interface GigabitEthernet0/0":
                     return "interface GigabitEthernet0/0\n vrf forwarding Mgmt-vrf\n ip address dhcp"
                 return FIRST_UPLINK_OUTPUTS.get(command, "OK")
@@ -1623,7 +1610,7 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                 patch.object(app, "collect_facts", return_value=facts),
             ):
                 report_path = app.preconfigure_access_member(
-                    cluster, facts, "/dev/fake", "hya-admin", "hya.local", public_key,
+                    cluster, facts, "/dev/fake", "net-admin", "example.net", public_key,
                     confirmation="PRECONFIGURE access-01 FOC1234ABCD",
                     input_provider=Mock(side_effect=["account-secret1", "account-secret1"]),
                     progress_callback=lambda _message: None,
@@ -1654,7 +1641,7 @@ class AccessMemberPreconfigTests(unittest.TestCase):
         priority_call = next(item for item in FakeConsole.all_commands if item[0] == "switch 1 priority 15")
         self.assertEqual({"switch_priority_confirm": ""}, priority_call[1]["prompt_responses"])
         secret_command, secret_kwargs = next(
-            item for item in FakeConsole.all_commands if item[0].startswith("username hya-admin privilege")
+            item for item in FakeConsole.all_commands if item[0].startswith("username net-admin privilege")
         )
         self.assertIn("account-secret1", secret_command)
         self.assertTrue(secret_kwargs["sensitive"])
@@ -1691,7 +1678,7 @@ class AccessMemberPreconfigTests(unittest.TestCase):
             def command(self, command, **_kwargs):
                 self.commands.append(command)
                 if command == "show crypto key mypubkey rsa":
-                    return "Key name: Switch.hya.local"
+                    return "Key name: Switch.example.net"
                 if command == "show ip ssh":
                     return "SSH Enabled - version 2.0"
                 if command == "show switch":
@@ -1729,7 +1716,7 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                 patch.object(app, "collect_facts", return_value=facts),
             ):
                 report_path = app.preconfigure_access_member(
-                    cluster, facts, "/dev/fake", username, "hya.local", key_input,
+                    cluster, facts, "/dev/fake", username, "example.net", key_input,
                     confirmation=f"PRECONFIGURE {cluster['id']} {facts.serials[0]}",
                     input_provider=Mock(side_effect=["account-secret1", "account-secret1"]),
                     progress_callback=lambda _message: None,
@@ -1775,7 +1762,7 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     "show ip ssh": "SSH Enabled - version 2.0",
                     "show running-config | section line vty": "line vty 0 15\n login local\n transport input ssh",
                     "show running-config | section line con 0": "line con 0\n login local",
-                    "show running-config | section ip ssh pubkey-chain": "username hya-admin\n key-string AAAA",
+                    "show running-config | section ip ssh pubkey-chain": "username net-admin\n key-string AAAA",
                 }.get(command, "OK")
 
             def _read_until_state(self, timeout=15):

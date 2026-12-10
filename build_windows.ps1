@@ -4,15 +4,15 @@ if (-not (Test-Path ".build-venv\Scripts\python.exe")) {
   py -m venv .build-venv
 }
 .\.build-venv\Scripts\python.exe -m pip install -r requirements-build.txt
-if (Test-Path "dist\Network-Deploy.exe") {
-  Remove-Item "dist\Network-Deploy.exe" -Force
+if (Test-Path "dist\NetDeploy-Console.exe") {
+  Remove-Item "dist\NetDeploy-Console.exe" -Force
 }
 .\.build-venv\Scripts\python.exe -m PyInstaller --clean --onefile `
-  --name Network-Deploy `
+  --name NetDeploy-Console `
   --collect-submodules serial.tools `
   --collect-submodules paramiko `
   --collect-data paramiko `
   --windowed `
   --add-data "inventory.example.json;." `
-  hya_gui.py
-Write-Host "Built dist\Network-Deploy.exe for this Windows architecture."
+  netdeploy_gui.py
+Write-Host "Built dist\NetDeploy-Console.exe for this Windows architecture."

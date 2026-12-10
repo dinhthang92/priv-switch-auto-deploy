@@ -18,7 +18,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       QT_QPA_PLATFORM: offscreen
-      ARTIFACT_PATH: ${{ runner.os == 'macOS' && 'dist/Network-Deploy.app' || 'dist/Network-Deploy.exe' }}
+      ARTIFACT_PATH: ${{ runner.os == 'macOS' && 'dist/NetDeploy-Console.app' || 'dist/NetDeploy-Console.exe' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +38,7 @@ jobs:
         run: .\build_windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Network-Deploy-${{ runner.os }}
+          name: NetDeploy-Console-${{ runner.os }}
           path: ${{ env.ARTIFACT_PATH }}
           if-no-files-found: error
           retention-days: 30

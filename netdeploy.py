@@ -19,17 +19,17 @@ from typing import Any, Callable
 
 
 ROOT = Path(__file__).resolve().parent
-APP_NAME = "Network Deploy"
+APP_NAME = "NetDeploy Console"
+APP_AUTHOR = "Viet Thang Dinh"
+APP_VERSION = "1.0.0"
 
 
 def packaged_app_data_dir(documents: Path) -> Path:
     current = documents / APP_NAME
-    previous = documents / "HYA Switch Deploy"
-    if previous.is_dir() and not any(
-        (current / name).exists()
-        for name in ("inventory.json", "preferences.json", "deployment_state.json", "reports")
-    ):
-        return previous
+    for folder in (current, documents / "Network Deploy", documents / "HYA Switch Deploy"):
+        if any((folder / name).exists() for name in
+               ("inventory.json", "preferences.json", "deployment_state.json", "reports")):
+            return folder
     return current
 
 
@@ -66,16 +66,19 @@ PROFILES: dict[str, dict[str, Any]] = {
         "management_in_phase_one": True,
     },
     "C9300-24T": {
-        "role": "access",
-        "uplinks": ("TenGigabitEthernet1/1/8", "TenGigabitEthernet2/1/8"),
-        "management_in_phase_one": True,
-        "reserved_management_ip": "10.17.196.102",
+        "role": "isp",
+        "oob_ip": "10.17.196.102",
     },
 }
 
 
 def is_access_model(model: str | None) -> bool:
     return bool(model and PROFILES.get(model, {}).get("role") == "access")
+
+
+def is_isp_model(model: str | None) -> bool:
+    return bool(model and PROFILES.get(model, {}).get("role") == "isp")
+
 
 PROFILE_PID_RE = re.compile(
     r"(?<![A-Z0-9-])(" + "|".join(map(re.escape, PROFILES)) + r")(?![A-Z0-9-])",
@@ -183,30 +186,36 @@ def load_inventory(path: Path) -> list[dict[str, Any]]:
         profile = PROFILES.get(cluster["model"])
         if not profile:
             raise AppError(f"Model chưa có profile: {cluster['model']}.")
+        isp = is_isp_model(cluster["model"])
+        if isp and cluster["role"] == "access":
+            # Accept the previous C9300-24T inventory format without running its old plan.
+            cluster["role"] = "isp"
         if cluster["role"] != profile["role"]:
             raise AppError(
                 f"Cụm {cluster['id']}: vai trò {cluster['role']} không khớp "
                 f"model {cluster['model']} (vai trò {profile['role']})."
             )
-        if cluster.get("enabled", True) is True and len(expected_serials) != 2:
+        if isp:
+            if len(expected_serials) > 2 or (cluster.get("enabled", True) is True and not expected_serials):
+                raise AppError(f"Cụm {cluster['id']}: profile ISP cần một hoặc hai serial thiết bị đã kiểm kê.")
+            ip = profile["oob_ip"]
+            if cluster.get("oob_ip", ip) != ip or cluster.get("vlan1000_ip", ip) != ip:
+                raise AppError(f"Cụm {cluster['id']}: profile ISP yêu cầu IP Gi0/0 là {ip}.")
+            if ip in reserved_ips:
+                raise AppError(f"Cụm {cluster['id']}: IP quản trị ISP {ip} đã được cấp trong inventory.")
+            reserved_ips.add(ip)
+            cluster.pop("vlan1000_ip", None)
+            cluster["oob_ip"] = ip
+        elif cluster.get("enabled", True) is True and len(expected_serials) != 2:
             raise AppError(f"Cụm {cluster['id']}: cụm đang bật cần đúng hai serial thiết bị đã kiểm kê.")
         if is_access_model(cluster["model"]):
-            reserved_ip = profile.get("reserved_management_ip")
             ip = cluster.get("vlan1000_ip")
-            if reserved_ip:
-                if "vlan1000_ip" in cluster and ip != reserved_ip:
-                    raise AppError(f"Cụm {cluster['id']}: profile ISP yêu cầu vlan1000_ip là {reserved_ip}.")
-                if reserved_ip in reserved_ips:
-                    raise AppError(f"Cụm {cluster['id']}: IP quản trị ISP {reserved_ip} đã được cấp trong inventory.")
-                cluster["vlan1000_ip"] = reserved_ip
-                reserved_ips.add(reserved_ip)
-            else:
-                if not isinstance(ip, str) or not re.fullmatch(r"10\.17\.196\.(?:105|106|107)", ip):
-                    raise AppError(
-                        f"Cụm {cluster['id']}: vlan1000_ip phải thuộc dải đã duyệt "
-                        "10.17.196.105–10.17.196.107."
-                    )
-                access_clusters.append(cluster)
+            if not isinstance(ip, str) or not re.fullmatch(r"10\.17\.196\.(?:105|106|107)", ip):
+                raise AppError(
+                    f"Cụm {cluster['id']}: vlan1000_ip phải thuộc dải đã duyệt "
+                    "10.17.196.105–10.17.196.107."
+                )
+            access_clusters.append(cluster)
             vlans = cluster.get("approved_vlans", [1000])
             if (
                 not isinstance(vlans, list)
@@ -273,6 +282,10 @@ def parse_facts(version_output: str, inventory_output: str, interfaces_output: s
     ios_xe = version_match.group(1) if version_match else None
 
     interfaces = list(dict.fromkeys(IOS_IFACE_RE.findall(interfaces_output)))
+    if is_isp_model(device_pid):
+        management = re.search(r"(?im)^[ \t]*(GigabitEthernet0/0|Gi0/0)[ \t]+", oob_output)
+        if management and not any(normalize_iface(name) == "gi0/0" for name in interfaces):
+            interfaces.append(management.group(1))
     oob_match = re.search(
         r"(?im)^\s*(?:GigabitEthernet|Gi)0/0\s+(\d{1,3}(?:\.\d{1,3}){3})\s+",
         oob_output,
@@ -335,7 +348,7 @@ def validate_device(cluster: dict[str, Any], facts: DeviceFacts) -> list[str]:
     expected_serials = cluster.get("expected_serials", [])
     # Each C9500 chassis is staged through its own console before the pair is formed.
     # For access, both stack members should appear in the inventory output.
-    if expected_serials and is_access_model(expected_model):
+    if expected_serials and (is_access_model(expected_model) or is_isp_model(expected_model)):
         actual = {serial.upper() for serial in facts.serials}
         wanted = {serial.upper() for serial in expected_serials}
         if wanted != actual:
@@ -402,6 +415,9 @@ def validate_device(cluster: dict[str, Any], facts: DeviceFacts) -> list[str]:
                     f"Transceiver trên {iface} có nominal speed {actual_speed:g}G; "
                     f"profile yêu cầu {expected_speed}G."
                 )
+    elif is_isp_model(expected_model):
+        if "gi0/0" not in {normalize_iface(name) for name in facts.interfaces}:
+            errors.append("Thiếu interface quản trị Gi0/0.")
     else:
         normalized = {normalize_iface(name) for name in facts.interfaces}
         for iface in profile["uplinks"]:
@@ -513,6 +529,18 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
         "channel-group 1 mode active",
         "no shutdown",
         "exit",
+        "end",
+    ]
+
+
+def isp_config_plan(cluster: dict[str, Any]) -> list[str]:
+    ip = PROFILES[cluster["model"]]["oob_ip"]
+    return [
+        "configure terminal",
+        "interface GigabitEthernet0/0",
+        "vrf forwarding Mgmt-vrf",
+        f"ip address {ip} 255.255.255.0",
+        "no shutdown",
         "end",
     ]
 
@@ -1478,11 +1506,14 @@ def verify_ssh_oob(
             errors.append(f"PID thực tế {facts.pid or 'không đọc được'} không khớp {cluster['model']}.")
         expected = {str(serial).upper() for serial in cluster.get("expected_serials", [])}
         actual = {serial.upper() for serial in facts.serials}
-        if is_access_model(cluster["model"]) and expected != actual:
-            errors.append("Serial thiết bị qua console không khớp chính xác stack trong inventory.")
+        isp = is_isp_model(cluster["model"])
+        if (is_access_model(cluster["model"]) or isp) and expected != actual:
+            errors.append("Serial thiết bị qua console không khớp chính xác inventory.")
         elif expected and not expected.intersection(actual):
             errors.append("Serial thiết bị qua console không khớp inventory.")
-        if not facts.oob_ip:
+        if isp and facts.oob_ip != PROFILES[cluster["model"]]["oob_ip"]:
+            errors.append("Gi0/0 chưa có đúng IP tĩnh của profile ISP.")
+        elif not facts.oob_ip:
             errors.append("Chưa có IP DHCP để kiểm tra SSH OOB.")
         elif facts.oob_up_up is not True:
             errors.append("GigabitEthernet0/0 trong Mgmt-vrf chưa ở trạng thái up/up.")
@@ -2093,6 +2124,71 @@ def apply_access(
         console.close()
 
 
+def apply_isp(
+    cluster: dict[str, Any], facts: DeviceFacts, port: str,
+    confirmation: str | None = None,
+    input_provider: Callable[[str, bool], str | None] | None = None,
+    progress_callback: Callable[[str], None] | None = None,
+) -> Path:
+    if not is_isp_model(cluster["model"]) or cluster.get("enabled", True) is not True:
+        raise AppError("Cần profile ISP đã bật triển khai để cấu hình Gi0/0.")
+    if not 1 <= len(cluster.get("expected_serials", [])) <= 2:
+        raise AppError("Profile ISP cần một hoặc hai serial thiết bị đã kiểm kê.")
+    errors = validate_device(cluster, facts)
+    if errors:
+        raise AppError("Không áp cấu hình vì preflight không đạt:\n- " + "\n- ".join(errors))
+    commands = isp_config_plan(cluster)
+    expected_confirmation = f"APPLY {cluster['id']}"
+    if confirmation is None:
+        print("\nCấu hình sẽ áp:\n" + "\n".join(commands))
+        confirmation = input(f"Để áp lên {cluster['id']}, nhập {expected_confirmation}: ").strip()
+    if confirmation != expected_confirmation:
+        raise AppError("Đã hủy; chưa gửi lệnh cấu hình.")
+
+    console = SerialConsole(port, input_provider=input_provider, progress_callback=progress_callback)
+    steps: list[str] = []
+    current = facts
+    try:
+        console.connect_and_enable()
+        current = collect_facts(console, cluster)
+        errors = validate_device(cluster, current)
+        if errors:
+            raise AppError("Thiết bị thay đổi hoặc không còn khớp preflight:\n- " + "\n- ".join(errors))
+        for command in commands:
+            console.command(command)
+            steps.append(command)
+
+        config_check = "show running-config | section ^interface GigabitEthernet0/0$"
+        lines = {" ".join(line.split()) for line in console.command(config_check).splitlines()}
+        steps.append(config_check)
+        ip = PROFILES[cluster["model"]]["oob_ip"]
+        expected_config = {
+            "interface GigabitEthernet0/0", "vrf forwarding Mgmt-vrf",
+            f"ip address {ip} 255.255.255.0",
+        }
+        brief_check = "show ip interface brief"
+        brief = console.command(brief_check)
+        steps.append(brief_check)
+        oob_status = re.search(
+            rf"(?im)^[ \t]*(?:GigabitEthernet|Gi)0/0[ \t]+{re.escape(ip)}"
+            r"[ \t]+\S+[ \t]+\S+[ \t]+(up|down)[ \t]+(up|down)[ \t]*$",
+            brief,
+        )
+        if not expected_config <= lines or "shutdown" in lines or not oob_status:
+            errors = ["Đọc lại Gi0/0 chưa đúng IP tĩnh, Mgmt-vrf hoặc no shutdown. Chưa lưu cấu hình."]
+            return save_report(cluster, port, current, errors, "apply_needs_review", steps)
+        console.command("write memory", timeout=45)
+        steps.append("write memory")
+        current.oob_ip = ip
+        current.oob_up_up = all(status.lower() == "up" for status in oob_status.groups())
+        return save_report(cluster, port, current, [], "apply_completed", steps)
+    except AppError as exc:
+        report = save_report(cluster, port, current, [str(exc)], "apply_failed", steps)
+        raise AppError(f"{exc}\nBáo cáo: {report}") from exc
+    finally:
+        console.close()
+
+
 def print_clusters(clusters: list[dict[str, Any]]) -> None:
     print("Cụm trong inventory:")
     for cluster in clusters:
@@ -2100,7 +2196,8 @@ def print_clusters(clusters: list[dict[str, Any]]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Network Deploy console helper")
+    parser = argparse.ArgumentParser(description=APP_NAME)
+    parser.add_argument("--version", action="version", version=f"{APP_NAME} {APP_VERSION} · {APP_AUTHOR}")
     parser.add_argument("--inventory", type=Path, default=DEFAULT_INVENTORY,
                         help=f"đường dẫn inventory JSON (mặc định: {DEFAULT_INVENTORY.name})")
     subparsers = parser.add_subparsers(dest="action", required=True)
@@ -2119,7 +2216,7 @@ def main(argv: list[str] | None = None) -> int:
     stage_parser.add_argument("cluster_id")
     stage_parser.add_argument("--serial", required=True, help="serial chassis đang nối console")
     stage_parser.add_argument("--port", help="cổng console; nếu bỏ trống app tự chọn/dò")
-    apply_parser = subparsers.add_parser("apply", help="áp profile access Catalyst 9300 sau preflight")
+    apply_parser = subparsers.add_parser("apply", help="áp profile access hoặc ISP sau preflight")
     apply_parser.add_argument("cluster_id")
     apply_parser.add_argument("--port", help="cổng console; nếu bỏ trống app tự chọn/dò")
     subparsers.add_parser("wizard", help="chọn cụm và thao tác qua menu dòng lệnh")
@@ -2182,7 +2279,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Báo cáo: {report}")
                 return 2 if errors else 0
             if action == "v":
-                print("\n".join(access_config_plan(selected)))
+                plan = isp_config_plan if is_isp_model(selected["model"]) else access_config_plan
+                print("\n".join(plan(selected)))
                 return 0
             if action == "a":
                 if selected.get("enabled", True) is not True:
@@ -2192,7 +2290,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Preflight report: {report}")
                 if errors:
                     raise AppError("Không áp cấu hình vì preflight không đạt:\n- " + "\n- ".join(errors))
-                report = apply_access(selected, facts, port)
+                apply = apply_isp if is_isp_model(selected["model"]) else apply_access
+                report = apply(selected, facts, port)
                 print(f"Báo cáo: {report}")
                 return 0
             raise AppError("Thao tác không hợp lệ.")
@@ -2208,7 +2307,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Preflight đạt. Báo cáo: {report}")
             return 0
         if args.action == "plan":
-            if is_access_model(cluster["model"]):
+            if is_isp_model(cluster["model"]):
+                lines = isp_config_plan(cluster)
+            elif is_access_model(cluster["model"]):
                 lines = access_config_plan(cluster)
             else:
                 port = choose_port(args.port or cluster.get("console_port"))
@@ -2232,14 +2333,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Báo cáo: {report}")
             return 0
         if args.action == "apply":
-            if not is_access_model(cluster["model"]):
+            if not (is_access_model(cluster["model"]) or is_isp_model(cluster["model"])):
                 raise AppError("Profile C9500 chưa hỗ trợ apply tự động; hãy dùng plan để rà soát từng chassis.")
             port = choose_port(args.port or cluster.get("console_port"))
             facts, errors, report = run_preflight(cluster, port)
             print(f"Preflight report: {report}")
             if errors:
                 raise AppError("Không áp cấu hình vì preflight không đạt:\n- " + "\n- ".join(errors))
-            report = apply_access(cluster, facts, port)
+            apply = apply_isp if is_isp_model(cluster["model"]) else apply_access
+            report = apply(cluster, facts, port)
             print(f"Báo cáo: {report}")
             return 0
     except (AppError, OSError) as exc:

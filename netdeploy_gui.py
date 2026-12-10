@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Windowed desktop interface for Network Deploy."""
+"""Windowed desktop interface for NetDeploy Console."""
 
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ from PySide6.QtWidgets import (
     QInputDialog,
 )
 
-import hya_switch_deploy as backend
-from hya_appearance import APPEARANCES, colors
+import netdeploy as backend
+from netdeploy_appearance import APPEARANCES, colors
 
 
 LANG = {
@@ -61,6 +61,12 @@ LANG = {
         "view_config": "Xem cấu hình",
         "view_access_config": "Xem cấu hình P2",
         "apply_access": "P2 · Áp cấu hình stack",
+        "apply_isp": "Cấu hình Gi0/0",
+        "view_isp_config": "Xem lệnh Gi0/0",
+        "isp_detail": "IP quản trị Gi0/0: {ip}/24 (Mgmt-vrf)",
+        "confirm_isp_prompt": "Sắp đặt Gi0/0 của {name} ({model}) thành {ip}/24 trong Mgmt-vrf và bật cổng. App chỉ lưu khi đọc lại đúng. Tiếp tục?",
+        "busy_isp": "Đang cấu hình IP tĩnh Gi0/0",
+        "status_isp_done": "Đã lưu cấu hình Gi0/0",
         "preconfig_member": "P1 · Chuẩn bị member đầu",
         "stage_svl": "Stage SVL",
         "results": "Nhật ký triển khai",
@@ -102,7 +108,7 @@ LANG = {
         "serial": "  Serial chassis: {value}",
         "ios": "  IOS XE: {value}",
         "interfaces": "  Interface: {value}",
-        "oob_ip": "  IP OOB DHCP: {value}",
+        "oob_ip": "  IP OOB: {value}",
         "ssh": "  SSHv2: {value}",
         "ssh_on": "đã bật",
         "not_read": "không đọc được",
@@ -188,6 +194,12 @@ LANG = {
         "view_config": "View configuration",
         "view_access_config": "View P2 plan",
         "apply_access": "P2 · Apply stack configuration",
+        "apply_isp": "Configure Gi0/0",
+        "view_isp_config": "View Gi0/0 plan",
+        "isp_detail": "Gi0/0 management IP: {ip}/24 (Mgmt-vrf)",
+        "confirm_isp_prompt": "This sets Gi0/0 on {name} ({model}) to {ip}/24 in Mgmt-vrf and enables the port. The app saves only after read-back succeeds. Continue?",
+        "busy_isp": "Configuring the static Gi0/0 address",
+        "status_isp_done": "Gi0/0 configuration saved",
         "preconfig_member": "P1 · Pre-config first member",
         "stage_svl": "Stage SVL",
         "results": "Deployment log",
@@ -229,7 +241,7 @@ LANG = {
         "serial": "  Chassis serial: {value}",
         "ios": "  IOS XE: {value}",
         "interfaces": "  Interfaces: {value}",
-        "oob_ip": "  OOB DHCP IP: {value}",
+        "oob_ip": "  OOB IP: {value}",
         "ssh": "  SSHv2: {value}",
         "ssh_on": "enabled",
         "not_read": "not read",
@@ -431,7 +443,12 @@ BACKEND_EN = (
     ("vlan1000_ip phải thuộc dải đã duyệt", "vlan1000_ip must be in the approved range"),
     ("approved_vlans phải là danh sách VLAN số hợp lệ và luôn có VLAN 1000.", "approved_vlans must be a list of valid VLAN numbers and include VLAN 1000."),
     ("Profile access hiện chỉ cấp tối đa ba IP trong dải .105–.107.", "The access profile currently supports only addresses .105–.107."),
-    ("profile ISP yêu cầu vlan1000_ip là", "the ISP profile requires vlan1000_ip to be"),
+    ("profile ISP yêu cầu IP Gi0/0 là", "the ISP profile requires the Gi0/0 IP to be"),
+    ("profile ISP cần một hoặc hai serial thiết bị đã kiểm kê.", "the ISP profile requires one or two inventoried chassis serials."),
+    ("Thiếu interface quản trị Gi0/0.", "Management interface Gi0/0 is missing."),
+    ("Gi0/0 chưa có đúng IP tĩnh của profile ISP.", "Gi0/0 does not have the expected static ISP address."),
+    ("Đọc lại Gi0/0 chưa đúng IP tĩnh, Mgmt-vrf hoặc no shutdown. Chưa lưu cấu hình.",
+     "Gi0/0 read-back did not confirm the static IP, Mgmt-vrf, or no shutdown. Configuration was not saved."),
     ("IP quản trị ISP", "ISP management IP"),
     ("đã được cấp trong inventory.", "is already assigned in inventory."),
     ("Thứ tự inventory yêu cầu access #", "Inventory order requires access #"),
@@ -619,7 +636,7 @@ class AccessMemberSetupDialog(QDialog):
 
         form = QFormLayout()
         self.username = QLineEdit()
-        self.username.setPlaceholderText("e.g. hya-admin")
+        self.username.setPlaceholderText("e.g. net-admin")
         self.domain = QLineEdit()
         self.domain.setPlaceholderText("example.net")
         self.public_key = QPlainTextEdit()
@@ -811,7 +828,7 @@ class MainWindow(QMainWindow):
 
     def _retranslate(self) -> None:
         self.setWindowTitle(self.t("title"))
-        self.subtitle_label.setText(self.t("subtitle"))
+        self.subtitle_label.setText(f"{self.t('subtitle')} · v{backend.APP_VERSION} · {backend.APP_AUTHOR}")
         self.language_label.setText(self.t("language"))
         self.appearance_label.setText(self.t("appearance"))
         for index, appearance in enumerate(APPEARANCES.values()):
@@ -824,7 +841,6 @@ class MainWindow(QMainWindow):
         self.refresh_button.setText(self.t("scan_ports"))
         self.preflight_button.setText(self.t("identify"))
         self.action_heading.setText(self.t("actions"))
-        self.deploy_button.setText(self.t("apply_access"))
         self.preconfig_button.setText(self.t("preconfig_member"))
         self.stage_button.setText(self.t("stage_svl"))
         self.check_heading.setText(self.t("handover_checks"))
@@ -869,6 +885,8 @@ class MainWindow(QMainWindow):
         role_key = {"core": "role_core", "server": "role_server", "access": "role_access"}.get(cluster["role"])
         role = self.t(role_key) if role_key else cluster["role"]
         details = [f"{role} / {cluster['model']} / {cluster['id']}"]
+        if backend.is_isp_model(cluster["model"]):
+            details.append(self.t("isp_detail", ip=cluster["oob_ip"]))
         if cluster.get("vlan1000_ip"):
             phase = "P1" if backend.PROFILES[cluster["model"]].get("management_in_phase_one") else "P2"
             details.append(self.t("vlan_detail", ip=cluster["vlan1000_ip"], phase=phase))
@@ -1365,9 +1383,12 @@ class MainWindow(QMainWindow):
 
     def _update_action_visibility(self) -> None:
         is_access = bool(self.selected_cluster and backend.is_access_model(self.selected_cluster["model"]))
+        is_isp = bool(self.selected_cluster and backend.is_isp_model(self.selected_cluster["model"]))
         is_c9500 = bool(self.selected_cluster and self.selected_cluster["model"].startswith("C9500-"))
-        self.plan_button.setText(self.t("view_access_config" if is_access else "view_config"))
-        self.deploy_button.setVisible(is_access)
+        plan_label = "view_isp_config" if is_isp else "view_access_config" if is_access else "view_config"
+        self.plan_button.setText(self.t(plan_label))
+        self.deploy_button.setText(self.t("apply_isp" if is_isp else "apply_access"))
+        self.deploy_button.setVisible(is_access or is_isp)
         self.preconfig_button.setVisible(is_access)
         self.stage_button.setVisible(is_c9500)
         self.verify_svl_button.setVisible(is_c9500)
@@ -1395,7 +1416,7 @@ class MainWindow(QMainWindow):
         )
         tooltip = self.t("locked_message") if self.selected_cluster and not cluster_enabled else ""
         for button, ready in (
-            (self.deploy_button, is_access),
+            (self.deploy_button, is_access or is_isp),
             (self.stage_button, is_c9500),
             (self.preconfig_button, identified_single_access),
             (self.reload_member_button, has_saved_member),
@@ -1516,7 +1537,9 @@ class MainWindow(QMainWindow):
             self._error(self.t("need_cluster"))
             return
         try:
-            if backend.is_access_model(cluster["model"]):
+            if backend.is_isp_model(cluster["model"]):
+                commands = backend.isp_config_plan(cluster)
+            elif backend.is_access_model(cluster["model"]):
                 commands = backend.access_config_plan(cluster)
             else:
                 if self.last_facts_cluster != cluster["id"] or self.last_facts is None:
@@ -1552,7 +1575,8 @@ class MainWindow(QMainWindow):
                 self._translate_backend_text(error) for error in errors
             )))
             return
-        commands = backend.access_config_plan(cluster)
+        isp = backend.is_isp_model(cluster["model"])
+        commands = backend.isp_config_plan(cluster) if isp else backend.access_config_plan(cluster)
         if PlanDialog(self.t("review_apply", name=cluster["name"]), commands,
                       self.t("continue_confirm"), locale=self.locale,
                       parent=self).exec() != QDialog.DialogCode.Accepted:
@@ -1560,8 +1584,9 @@ class MainWindow(QMainWindow):
         expected_text = f"APPLY {cluster['id']}"
         if not self._confirm_action(
             self.t("confirm_apply_title"),
-            self.t("confirm_apply_prompt", name=cluster["name"], model=cluster["model"],
-                   ip=cluster.get("vlan1000_ip", "")),
+            self.t("confirm_isp_prompt" if isp else "confirm_apply_prompt",
+                   name=cluster["name"], model=cluster["model"],
+                   ip=cluster["oob_ip"] if isp else cluster["vlan1000_ip"]),
         ):
             self._set_status(self.t("cancelled"))
             return
@@ -1573,7 +1598,8 @@ class MainWindow(QMainWindow):
         facts = self.last_facts
 
         def task(ask, progress):
-            return backend.apply_access(
+            apply = backend.apply_isp if isp else backend.apply_access
+            return apply(
                 cluster, facts, port, confirmation=expected_text,
                 input_provider=ask, progress_callback=progress,
             )
@@ -1586,15 +1612,15 @@ class MainWindow(QMainWindow):
                 data = json.loads(report.read_text(encoding="utf-8"))
                 outcome = data.get("outcome")
                 for error in data.get("errors", []):
-                    self._log(f"  • {error}")
+                    self._log(f"  • {self._translate_backend_text(error)}")
             except (OSError, json.JSONDecodeError, AttributeError):
                 outcome = None
             status = {
-                "apply_completed": "status_apply_done",
+                "apply_completed": "status_isp_done" if isp else "status_apply_done",
             }.get(outcome, "status_apply_needs_review")
             self._set_status(self.t(status))
 
-        self._start_task(self.t("busy_apply"), task, done)
+        self._start_task(self.t("busy_isp" if isp else "busy_apply"), task, done)
 
     def preconfigure_access_member_selected(self) -> None:
         cluster = self.selected_cluster
@@ -1867,6 +1893,7 @@ class MainWindow(QMainWindow):
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(backend.APP_NAME)
+    app.setApplicationVersion(backend.APP_VERSION)
     window = MainWindow()
     window.show()
     return app.exec()
