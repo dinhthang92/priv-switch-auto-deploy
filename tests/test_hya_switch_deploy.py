@@ -822,6 +822,26 @@ class SerialConsoleTests(unittest.TestCase):
         self.assertEqual([b"\r", b"new-secret\r"], console.serial.writes)
         self.assertEqual(2, console.input_provider.call_count)
 
+    def test_first_boot_redraws_prompt_after_enable_confirmation_timeout(self):
+        console = object.__new__(app.SerialConsole)
+        console.serial = Mock()
+        console.input_provider = Mock(side_effect=["PilotSecret1!", "PilotSecret1!"])
+        console.progress_callback = None
+        console._read_until_state = Mock(side_effect=[
+            ("Enter enable secret:", "setup_enable_secret"),
+            ("Confirm enable secret:", "setup_enable_secret_confirm"),
+            app.ConsoleReadTimeout("No recognized prompt"),
+            ("Switch>", "prompt"),
+            ("Password:", "auth"),
+            ("Switch#", "prompt"),
+        ])
+        console.connect_and_enable()
+        self.assertEqual(
+            [b"\r", b"PilotSecret1!\r", b"PilotSecret1!\r", b"\x03\r", b"enable\r", b"PilotSecret1!\r"],
+            [call.args[0] for call in console.serial.write.call_args_list],
+        )
+        self.assertEqual(2, console.input_provider.call_count)
+
     def test_first_boot_secret_mismatch_sends_no_secret(self):
         class FakeSerial:
             def __init__(self):

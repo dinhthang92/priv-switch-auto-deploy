@@ -85,6 +85,10 @@ class AppError(Exception):
     pass
 
 
+class ConsoleReadTimeout(AppError):
+    pass
+
+
 def firstboot_enable_secret_feedback(output: str) -> str:
     """Return only a safe, actionable hint; never surface raw first-boot console text."""
     lowered = output.casefold()
@@ -851,14 +855,23 @@ class SerialConsole:
                 self.serial.write(b" ")
                 chunks = bytearray(text.replace("--More--", "").encode("utf-8", errors="ignore"))
         if chunks:
-            raise AppError(
+            raise ConsoleReadTimeout(
                 "Hết thời gian chờ phản hồi console; đã nhận dữ liệu nhưng không khớp prompt được hỗ trợ. "
                 "App không hiển thị nội dung thô để tránh lộ thông tin console. Kiểm tra baud rate/trạng thái switch."
             )
-        raise AppError(
+        raise ConsoleReadTimeout(
             "Hết thời gian chờ phản hồi console; không nhận được byte nào từ cổng đã chọn. "
             "Kiểm tra cáp, cổng USB console, baud rate và trạng thái switch."
         )
+
+    def _read_after_enable_confirmation(self) -> tuple[str, str]:
+        try:
+            return self._read_until_state(timeout=30)
+        except ConsoleReadTimeout:
+            # IOS can finish setup without leaving a clean prompt on the wire.
+            # Cancel any unrecognized input before asking IOS to redraw its prompt.
+            self.serial.write(b"\x03" + SERIAL_LINE_ENDING)
+            return self._read_until_state(timeout=12)
 
     def connect_and_enable(self) -> None:
         secret_for_enable = ""
@@ -887,7 +900,7 @@ class SerialConsole:
                     secret_for_enable = confirmation
                     self.serial.write(confirmation.encode() + SERIAL_LINE_ENDING)
                     confirmation = ""
-                    response, state = self._read_until_state(timeout=30)
+                    response, state = self._read_after_enable_confirmation()
                     if state != "setup_enable_secret_confirm":
                         break
                     if attempt == 2:
@@ -929,7 +942,7 @@ class SerialConsole:
                     response, state = self._read_until_state(timeout=12)
                     if state == "setup_enable_secret_confirm":
                         self.serial.write(confirmation.encode() + SERIAL_LINE_ENDING)
-                        response, state = self._read_until_state(timeout=30)
+                        response, state = self._read_after_enable_confirmation()
                     secret = confirmation = ""
 
                     if state == "setup_enable_secret":
