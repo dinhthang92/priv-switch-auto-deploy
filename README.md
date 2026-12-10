@@ -62,7 +62,7 @@ App hỗ trợ vendor triển khai switch theo cụm trong inventory, tự nhậ
 | Core | `C9500-48Y4C` | Hai chassis StackWise Virtual. Mỗi chassis dùng `Hu49` và `Hu50` cho SVL; cổng SFP28 số `48` cho DAD. |
 | Server | `C9500-24Y4C` | Hai chassis StackWise Virtual. Mỗi chassis dùng `Hu25` và `Hu26` cho SVL; cổng SFP28 số `24` cho DAD. |
 | Access | `C9300L-24P` | StackWise-320. Dùng `Gi1/0/24` và `Gi2/0/24` vào `Port-channel1` với LACP `active`; trunk mang tối thiểu VLAN `1000`. |
-| Access pilot | `C9300L-24T-4X` | Dùng cùng profile uplink StackWise-320 khi inventory khớp đúng PID và app xác nhận đủ interface `Gi1/0/24` và `Gi2/0/24`. |
+| Access pilot | `C9300L-24T-4X` | StackWise-320. Dùng `TenGigabitEthernet1/1/4` ở P1 và `TenGigabitEthernet2/1/4` ở P2, cùng vào `Port-channel1` bằng LACP active. P1 đặt IP quản trị trên `Vlan100`, gateway `10.17.196.1`. |
 
 Các tên như `Hu49`, `Hu25` và số cổng SFP28 trong bảng là chỉ số profile. Trước khi cấu hình, app lấy tên interface đầy đủ từ từng chassis/member, xác nhận interface tồn tại và kiểm tra tốc độ, loại transceiver theo profile. Không áp cấu hình SVL/DAD khi thiếu cổng hoặc thông số quang không đạt.
 
@@ -83,7 +83,7 @@ Sơ đồ Server dùng đúng số cổng của `C9500-24Y4C`; không dùng sơ 
 
 - Cụm access đầu tiên nhận `10.17.196.105/24` trên `Vlan1000`; các cụm tiếp theo lần lượt nhận `.106`, `.107` theo thứ tự cố định trong inventory.
 - Default gateway là `10.17.196.1`; profile access hoạt động ở Layer 2.
-- Tạo `Port-channel1` và cấu hình `Gi1/0/24`, `Gi2/0/24` vào channel group với LACP `active`.
+- P1 tạo `Port-channel1` và cấu hình uplink member 1. P2 thêm uplink member 2 vào cùng channel group với LACP `active`. Cổng cụ thể theo model trong bảng trên.
 - Cấu hình uplink dạng trunk. VLAN `1000` luôn được cho phép; chỉ thêm VLAN khác nếu có trong inventory đã duyệt.
 - Áp `port-channel load-balance src-dst-ip` ở global configuration.
 - Khi chạy lại một cụm đã triển khai, app giữ nguyên IP đã cấp cho cụm đó; không cấp địa chỉ kế tiếp hoặc đổi IP chỉ vì chạy lại.

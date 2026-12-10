@@ -77,7 +77,7 @@ LANG = {
         "demo_locked": " · mẫu/đang khóa",
         "approved": "ĐÃ DUYỆT",
         "locked": "MẪU · ĐANG KHÓA",
-        "vlan_detail": "VLAN 1000: {ip}/24 · gateway 10.17.196.1",
+        "vlan_detail": "VLAN {vlan}: {ip}/24 · gateway 10.17.196.1",
         "expected_serials": "Serial dự kiến: {serials}",
         "port_single": "Tìm thấy một cổng: {port} · app tự chọn cổng này.",
         "port_multiple": "Tìm thấy nhiều cổng · hãy chọn đúng adapter console trong danh sách.",
@@ -115,7 +115,7 @@ LANG = {
         "review_apply": "Rà soát trước khi áp · {name}",
         "continue_confirm": "Tiếp tục xác nhận",
         "confirm_apply_title": "Xác nhận áp cấu hình",
-        "confirm_apply_prompt": "Sắp gửi cấu hình cho cụm {name} ({model}), VLAN 1000 sẽ dùng IP {ip}. App chỉ lưu cấu hình sau khi đọc lại đạt. Tiếp tục?",
+        "confirm_apply_prompt": "Sắp gửi cấu hình cho cụm {name} ({model}), IP quản trị của cụm là {ip} trên VLAN {vlan}. App chỉ lưu cấu hình sau khi đọc lại đạt. Tiếp tục?",
         "confirm_send": "Xác nhận và gửi lệnh",
         "cancel_action": "Hủy",
         "cancelled": "Đã hủy · chưa gửi lệnh cấu hình",
@@ -124,13 +124,13 @@ LANG = {
         "busy_apply": "Đang áp dụng cấu hình access",
         "busy_preconfig": "Đang pre-config member C9300L",
         "preconfig_title": "Pre-config member C9300L đầu tiên",
-        "preconfig_intro": "Chỉ cấu hình member đang nối console: SSH, user local, public key, console/VTY login và priority 15. P1 tắt VTP, tạo VLAN 1000 và thêm Gi1/0/24 vào Port-channel1 bằng LACP. P2 thêm Gi2/0/24 và IP VLAN 1000. Nhập một dòng .pub hoặc `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; không nhập fingerprint trần.",
+        "preconfig_intro": "Chỉ cấu hình member đang nối console: SSH, user local, public key, console/VTY login và priority 15. P1 tắt VTP, tạo VLAN 1000 và thêm uplink member 1 vào Port-channel1 bằng LACP. Đọc preview để xem P1 đặt IP quản trị cho model này hay P2 mới đặt. Nhập một dòng .pub hoặc `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; không nhập fingerprint trần.",
         "preconfig_username": "Tên user local",
         "preconfig_domain": "Domain cho RSA host key",
         "preconfig_public_key": "SSH public key / Cisco key-hash",
         "preconfig_continue": "Xem lệnh & tiếp tục",
         "preconfig_confirm_title": "Xác nhận pre-config member",
-        "preconfig_confirm_prompt": "Sắp cấu hình PID {pid}, serial {serial}, tạo tài khoản SSH {username}, bật đăng nhập local, đặt priority 15 và thêm Gi1/0/24 vào Po1. App chỉ lưu sau khi đọc lại cấu hình đạt. Tiếp tục?",
+        "preconfig_confirm_prompt": "Sắp cấu hình PID {pid}, serial {serial}, tạo tài khoản SSH {username}, bật đăng nhập local, đặt priority 15 và thêm {uplink} vào Po1. App chỉ lưu sau khi đọc lại cấu hình đạt. Tiếp tục?",
         "preconfig_done": "Pre-config member đã lưu. Báo cáo: {report}",
         "status_preconfig_done": "Pre-config đã lưu · xem báo cáo và nghiệm thu SSH/OOB",
         "preconfig_need_identify": "Nhận diện đúng một member của profile access C9300L trước khi pre-config.",
@@ -202,7 +202,7 @@ LANG = {
         "demo_locked": " · sample/locked",
         "approved": "APPROVED",
         "locked": "SAMPLE · LOCKED",
-        "vlan_detail": "VLAN 1000: {ip}/24 · gateway 10.17.196.1",
+        "vlan_detail": "VLAN {vlan}: {ip}/24 · gateway 10.17.196.1",
         "expected_serials": "Expected serials: {serials}",
         "port_single": "One port found: {port} · selected automatically.",
         "port_multiple": "Several ports found · choose the correct console adapter from the list.",
@@ -240,7 +240,7 @@ LANG = {
         "review_apply": "Review before applying · {name}",
         "continue_confirm": "Continue to confirmation",
         "confirm_apply_title": "Confirm configuration",
-        "confirm_apply_prompt": "This will send the configuration to cluster {name} ({model}) and assign VLAN 1000 IP {ip}. The app saves only after read-back succeeds. Continue?",
+        "confirm_apply_prompt": "This will send the configuration to cluster {name} ({model}) with management IP {ip} on VLAN {vlan}. The app saves only after read-back succeeds. Continue?",
         "confirm_send": "Confirm and send",
         "cancel_action": "Cancel",
         "cancelled": "Cancelled · no configuration commands sent",
@@ -249,13 +249,13 @@ LANG = {
         "busy_apply": "Applying access configuration",
         "busy_preconfig": "Pre-configuring the C9300L member",
         "preconfig_title": "Pre-configure the first C9300L member",
-        "preconfig_intro": "Configures only the member connected to console: SSH, local user, public key, console/VTY login, and priority 15. Phase 1 turns off VTP, creates VLAN 1000, and adds Gi1/0/24 to Port-channel1 with LACP. Phase 2 adds Gi2/0/24 and the VLAN 1000 IP. Enter one .pub line or `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; do not enter a bare fingerprint.",
+        "preconfig_intro": "Configures only the member connected to console: SSH, local user, public key, console/VTY login, and priority 15. Phase 1 turns off VTP, creates VLAN 1000, and adds the first member uplink to Port-channel1 with LACP. Review the preview for this model’s management IP settings. Enter one .pub line or `ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`; do not enter a bare fingerprint.",
         "preconfig_username": "Local username",
         "preconfig_domain": "RSA host-key domain",
         "preconfig_public_key": "SSH public key / Cisco key-hash",
         "preconfig_continue": "Review commands & continue",
         "preconfig_confirm_title": "Confirm member pre-config",
-        "preconfig_confirm_prompt": "This will configure PID {pid}, serial {serial}, create SSH account {username}, enable local login, set priority 15, and add Gi1/0/24 to Po1. The app saves only after read-back succeeds. Continue?",
+        "preconfig_confirm_prompt": "This will configure PID {pid}, serial {serial}, create SSH account {username}, enable local login, set priority 15, and add {uplink} to Po1. The app saves only after read-back succeeds. Continue?",
         "preconfig_done": "Member pre-config saved. Report: {report}",
         "status_preconfig_done": "Pre-config saved · review the report and verify SSH/OOB",
         "preconfig_need_identify": "Identify exactly one member of a C9300L access profile before pre-configuring it.",
@@ -822,7 +822,7 @@ class MainWindow(QMainWindow):
         role = self.t(role_key) if role_key else cluster["role"]
         details = [f"{role}  ·  {cluster['model']}  ·  ID {cluster['id']}"]
         if cluster.get("vlan1000_ip"):
-            details.append(self.t("vlan_detail", ip=cluster["vlan1000_ip"]))
+            details.append(self.t("vlan_detail", ip=cluster["vlan1000_ip"], vlan=backend.access_management_vlan(cluster)))
         if cluster.get("expected_serials"):
             details.append(self.t("expected_serials", serials=", ".join(cluster["expected_serials"])))
         self.cluster_name.setText(cluster["name"])
@@ -1303,7 +1303,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_action(
             self.t("confirm_apply_title"),
             self.t("confirm_apply_prompt", name=cluster["name"], model=cluster["model"],
-                   ip=cluster.get("vlan1000_ip", "")),
+                   ip=cluster.get("vlan1000_ip", ""), vlan=backend.access_management_vlan(cluster)),
         ):
             self._set_status(self.t("cancelled"))
             return
@@ -1370,7 +1370,8 @@ class MainWindow(QMainWindow):
         expected_text = f"PRECONFIGURE {cluster['id']} {serial}"
         if not self._confirm_action(
             self.t("preconfig_confirm_title"),
-            self.t("preconfig_confirm_prompt", pid=facts.pid, serial=serial, username=username),
+            self.t("preconfig_confirm_prompt", pid=facts.pid, serial=serial, username=username,
+                   uplink=backend.PROFILES[cluster["model"]]["uplinks"][0]),
         ):
             self._set_status(self.t("cancelled"))
             return

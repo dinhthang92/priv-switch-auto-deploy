@@ -107,7 +107,7 @@ PID: PWR-C1-350WAC-P, VID: V01, SN: POWERSUPPLY
     def test_preconfig_accepts_exact_24t_4x_access_profile(self):
         cluster = {"role": "access", "model": "C9300L-24T-4X", "expected_serials": []}
         facts = app.DeviceFacts(
-            "C9300L-24T-4X", ["FOC1234ABCD"], "17.12.04", ["Gi1/0/24"],
+            "C9300L-24T-4X", ["FOC1234ABCD"], "17.12.04", ["Te1/1/4"],
         )
         self.assertEqual([], app.validate_access_member_preconfig(cluster, facts))
 
@@ -274,6 +274,26 @@ Po1 1000-1002,1200
         self.assertEqual({1000, 1001, 1002, 1200}, app.parse_trunk_allowed_vlans(output))
         self.assertIsNone(app.parse_trunk_allowed_vlans("Port Vlans allowed on trunk\nPo1 all\n"))
 
+    def test_optical_access_profile_uses_only_the_two_ten_gigabit_uplinks(self):
+        cluster = {"model": "C9300L-24T-4X", "vlan1000_ip": "10.17.196.105"}
+        phase_one = app.access_first_uplink_plan(cluster)
+        phase_two = app.access_config_plan(cluster)
+        self.assertIn("interface TenGigabitEthernet1/1/4", phase_one)
+        self.assertIn("interface TenGigabitEthernet2/1/4", phase_two)
+        self.assertIn("interface Vlan100", phase_one)
+        self.assertIn("ip address 10.17.196.105 255.255.255.0", phase_one)
+        self.assertIn("ip default-gateway 10.17.196.1", phase_one)
+        self.assertIn("switchport trunk allowed vlan 100,1000", phase_one)
+        self.assertNotIn("interface Vlan100", phase_two)
+        self.assertNotIn("interface Gi1/0/24", phase_one)
+        self.assertNotIn("interface Gi2/0/24", phase_two)
+        self.assertTrue(app.access_uplinks_bundled(
+            "1 Po1(SU) LACP Te2/1/4(P)\n              Te1/1/4(P)", cluster
+        ))
+        self.assertFalse(app.access_uplinks_bundled(
+            "1 Po1(SU) LACP Te1/1/4(P) Te2/1/4(P) Gi1/0/24(D)", cluster
+        ))
+
     def test_svl_plan_refuses_unapproved_domain(self):
         cluster = {"id": "core", "model": "C9500-48Y4C"}
         facts = app.DeviceFacts("C9500-48Y4C", ["ABC"], "17.12.4",
@@ -359,7 +379,7 @@ Po1 1000-1002,1200
     def test_hash_key_preview_redacts_fingerprint(self):
         fingerprint = "1337F6D8571153F88DA8CDA2A86C8716"
         plan = app.access_member_preconfig_plan(
-            {"id": "pilot", "model": "C9300L-24T-4X", "role": "access"},
+            {"id": "pilot", "model": "C9300L-24T-4X", "role": "access", "vlan1000_ip": "10.17.196.105"},
             "vietthang.dinh.adm", "hya.local",
             f"ssh-ed25519 {fingerprint}", "17.18.03",
         )
@@ -1426,12 +1446,12 @@ class AccessMemberPreconfigTests(unittest.TestCase):
         key_input = f"ssh-ed25519 {fingerprint}"
         facts = app.DeviceFacts(
             pid="C9300L-24T-4X", serials=["FVH3026M4T2"], ios_xe="17.18.03",
-            interfaces=["Gi1/0/24"], oob_ip="192.0.2.36", oob_up_up=True,
+            interfaces=["Te1/1/4"], oob_ip="192.0.2.36", oob_up_up=True,
             ssh_v2_enabled=True,
         )
         cluster = {
             "id": "macbook-c9300l-pilot", "name": "MacBook pilot", "role": "access",
-            "model": "C9300L-24T-4X", "expected_serials": [],
+            "model": "C9300L-24T-4X", "expected_serials": [], "vlan1000_ip": "10.17.196.105",
         }
 
         class FakeConsole:
@@ -1461,6 +1481,17 @@ class AccessMemberPreconfigTests(unittest.TestCase):
                     return f"username {username}\n key-hash ssh-ed25519 {fingerprint}"
                 if command == "show running-config interface GigabitEthernet0/0":
                     return "interface GigabitEthernet0/0\n vrf forwarding Mgmt-vrf\n ip address dhcp"
+                if command == "show running-config | section ^interface TenGigabitEthernet1/1/4$":
+                    return ("interface TenGigabitEthernet1/1/4\n switchport mode trunk"
+                            "\n switchport trunk allowed vlan 100,1000\n channel-group 1 mode active")
+                if command == "show running-config | section ^interface Port-channel1$":
+                    return "interface Port-channel1\n switchport mode trunk\n switchport trunk allowed vlan 100,1000"
+                if command == "show vlan id 100":
+                    return "100 VLAN0100                          active"
+                if command == "show running-config | section ^interface Vlan100$":
+                    return "interface Vlan100\n ip address 10.17.196.105 255.255.255.0"
+                if command == "show running-config | include ^ip default-gateway":
+                    return "ip default-gateway 10.17.196.1"
                 return FIRST_UPLINK_OUTPUTS.get(command, "OK")
 
             def close(self):

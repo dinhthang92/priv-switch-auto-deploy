@@ -52,7 +52,8 @@ PROFILES: dict[str, dict[str, Any]] = {
     },
     "C9300L-24T-4X": {
         "role": "access",
-        "uplinks": ("Gi1/0/24", "Gi2/0/24"),
+        "uplinks": ("TenGigabitEthernet1/1/4", "TenGigabitEthernet2/1/4"),
+        "phase_one_management_vlan": 100,
     },
 }
 
@@ -403,18 +404,41 @@ def resolved_sv_interfaces(cluster: dict[str, Any], facts: DeviceFacts) -> tuple
     return results[0], results[1], results[2]
 
 
+def access_management_vlan(cluster: dict[str, Any]) -> int:
+    return PROFILES[cluster["model"]].get("phase_one_management_vlan", 1000)
+
+
+def access_trunk_vlans(cluster: dict[str, Any]) -> set[int]:
+    return set(cluster.get("approved_vlans", [1000])) | {access_management_vlan(cluster)}
+
+
+def access_management_plan(cluster: dict[str, Any]) -> list[str]:
+    return [
+        "no ip routing",
+        "ip default-gateway 10.17.196.1",
+        f"interface Vlan{access_management_vlan(cluster)}",
+        f"ip address {cluster['vlan1000_ip']} 255.255.255.0",
+        "no shutdown",
+        "exit",
+    ]
+
+
 def access_first_uplink_plan(cluster: dict[str, Any]) -> list[str]:
-    vlan_list = ",".join(str(v) for v in sorted(set(cluster.get("approved_vlans", [1000]))))
+    vlan_list = ",".join(map(str, sorted(access_trunk_vlans(cluster))))
+    profile = PROFILES[cluster["model"]]
+    first_uplink = profile["uplinks"][0]
+    mgmt_vlan = profile.get("phase_one_management_vlan")
     return [
         "vtp mode off",
         "vlan 1000",
         "exit",
+        *([f"vlan {mgmt_vlan}", "exit", *access_management_plan(cluster)] if mgmt_vlan else []),
         "interface Port-channel1",
         "switchport mode trunk",
         f"switchport trunk allowed vlan {vlan_list}",
         "no shutdown",
         "exit",
-        "interface Gi1/0/24",
+        f"interface {first_uplink}",
         "switchport mode trunk",
         f"switchport trunk allowed vlan {vlan_list}",
         "channel-group 1 mode active",
@@ -424,20 +448,15 @@ def access_first_uplink_plan(cluster: dict[str, Any]) -> list[str]:
 
 
 def access_config_plan(cluster: dict[str, Any]) -> list[str]:
-    vlans = sorted(set(cluster.get("approved_vlans", [1000])))
-    vlan_list = ",".join(str(v) for v in vlans)
-    ip = cluster["vlan1000_ip"]
+    vlan_list = ",".join(map(str, sorted(access_trunk_vlans(cluster))))
+    profile = PROFILES[cluster["model"]]
+    second_uplink = profile["uplinks"][1]
     return [
         "configure terminal",
-        "no ip routing",
-        "ip default-gateway 10.17.196.1",
+        *(access_management_plan(cluster) if "phase_one_management_vlan" not in profile else []),
         "spanning-tree mode rapid-pvst",
         "port-channel load-balance src-dst-ip",
-        "interface Vlan1000",
-        f"ip address {ip} 255.255.255.0",
-        "no shutdown",
-        "exit",
-        "interface Gi2/0/24",
+        f"interface {second_uplink}",
         "switchport mode trunk",
         f"switchport trunk allowed vlan {vlan_list}",
         "channel-group 1 mode active",
@@ -465,8 +484,9 @@ def validate_access_member_preconfig(cluster: dict[str, Any], facts: DeviceFacts
     if not facts.ios_xe:
         errors.append("Không đọc được phiên bản IOS XE.")
     interfaces = {normalize_iface(name) for name in facts.interfaces}
-    if "gi1/0/24" not in interfaces:
-        errors.append("Thiếu interface Gi1/0/24 của member access đang nối console.")
+    first_uplink = PROFILES[cluster["model"]]["uplinks"][0]
+    if normalize_iface(first_uplink) not in interfaces:
+        errors.append(f"Thiếu interface {first_uplink} của member access đang nối console.")
     return errors
 
 
@@ -1542,13 +1562,30 @@ VTP_OFF_RE = r"(?im)^VTP Operating Mode[ \t]*:[ \t]*Off[ \t]*$"
 
 
 def check_access_first_uplink(console: SerialConsole, cluster: dict[str, Any]) -> list[str]:
-    vlans = set(cluster.get("approved_vlans", [1000]))
+    vlans = access_trunk_vlans(cluster)
     failures = []
     if not re.search(VTP_OFF_RE, console.command("show vtp status")):
         failures.append("VTP mode off")
     if not re.search(r"(?im)^[ \t]*1000[ \t]+.+?[ \t]+active(?:[ \t]|$)", console.command("show vlan id 1000")):
         failures.append("VLAN 1000 active")
-    for interface, membership in (("Port-channel1", None), ("GigabitEthernet1/0/24", "channel-group 1 mode active")):
+    profile = PROFILES[cluster["model"]]
+    if mgmt_vlan := profile.get("phase_one_management_vlan"):
+        svi = f"Vlan{mgmt_vlan}"
+        if not re.search(rf"(?im)^[ \t]*{mgmt_vlan}[ \t]+.+?[ \t]+active(?:[ \t]|$)",
+                         console.command(f"show vlan id {mgmt_vlan}")):
+            failures.append(f"VLAN {mgmt_vlan} active")
+        output = console.command(f"show running-config | section ^interface {svi}$")
+        lines = {line.strip() for line in output.splitlines()}
+        requested = {f"interface {svi}", f"ip address {cluster['vlan1000_ip']} 255.255.255.0"}
+        if not requested <= lines or "shutdown" in lines:
+            failures.append(svi)
+        gateway = console.command("show running-config | include ^ip default-gateway")
+        if not re.search(r"(?m)^ip default-gateway 10\.17\.196\.1\s*$", gateway):
+            failures.append("gateway 10.17.196.1")
+    first_uplink = profile["uplinks"][0]
+    if first_uplink.startswith("Gi") and first_uplink[2].isdigit():
+        first_uplink = "GigabitEthernet" + first_uplink[2:]
+    for interface, membership in (("Port-channel1", None), (first_uplink, "channel-group 1 mode active")):
         output = console.command(f"show running-config | section ^interface {interface}$")
         lines = {line.strip() for line in output.splitlines()}
         expected = {f"interface {interface}", "switchport mode trunk"}
@@ -1558,6 +1595,17 @@ def check_access_first_uplink(console: SerialConsole, cluster: dict[str, Any]) -
         if not expected <= lines or "shutdown" in lines or not allowed or parse_vlan_ranges(allowed[1]) != vlans:
             failures.append(interface)
     return failures
+
+
+def access_uplinks_bundled(output: str, cluster: dict[str, Any]) -> bool:
+    row = re.search(r"(?im)^[ \t]*1[ \t]+Po1\(SU\)[ \t]+LACP\b(.*(?:\n[ \t]+[A-Za-z].*)*)", output)
+    if not row:
+        return False
+    members = {
+        normalize_iface(port): status.upper()
+        for port, status in re.findall(r"([A-Za-z]+\d+(?:/\d+){1,2})\(([A-Za-z]+)\)", row[1])
+    }
+    return members == {normalize_iface(port): "P" for port in PROFILES[cluster["model"]]["uplinks"]}
 
 
 def check_access_member_config(
@@ -1734,7 +1782,7 @@ def preconfigure_access_member(
 
         failed_checks = check_access_member_config(console, username, key_spec, safe_steps)
         failed_checks.extend(check_access_first_uplink(console, cluster))
-        safe_steps.append("Đọc lại VTP, VLAN 1000, Po1 và Gi1/0/24")
+        safe_steps.append(f"Đọc lại VTP, VLAN 1000, Po1 và {PROFILES[cluster['model']]['uplinks'][0]}")
         if failed_checks:
             report = save_report(
                 cluster, port, current, ["Read-back chưa xác nhận: " + ", ".join(failed_checks)],
@@ -1882,15 +1930,16 @@ def apply_access(
                 raise AppError(f"Cấu hình dừng tại bước {command!r}. Báo cáo: {report}") from exc
 
         # Read-back checks are limited to CLI state; a real SSH login still needs the HYA account.
+        mgmt_svi = f"Vlan{access_management_vlan(cluster)}"
         checks = [
             ("show ip interface brief", r"(?im)^\s*GigabitEthernet0/0\s+\S+\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show ip ssh", r"(?i)SSH Enabled\s*-\s*version 2\.0|SSH Enabled - version 2"),
             ("show switch", r"(?ms)(?=.*^\s*\*?\s*1\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)(?=.*^\s*\*?\s*2\s+(?:Active|Standby|Member)\b[^\n]*\bReady\s*$)"),
-            ("show etherchannel summary", r"(?m)^\s*1\s+Po1\(SU\)\s+.*\bGi1/0/24\(P\).*\bGi2/0/24\(P\)"),
+            ("show etherchannel summary", None),
             ("show etherchannel load-balance", r"(?i)src-dst-ip"),
             ("show vtp status", VTP_OFF_RE),
             ("show spanning-tree summary", r"(?im)^Switch is in rapid-pvst mode[ \t]*$"),
-            ("show ip interface brief", r"(?im)^\s*Vlan1000\s+" + re.escape(cluster["vlan1000_ip"]) + r"\s+\S+\s+\S+\s+up\s+up\s*$"),
+            ("show ip interface brief", rf"(?im)^\s*{mgmt_svi}\s+" + re.escape(cluster["vlan1000_ip"]) + r"\s+\S+\s+\S+\s+up\s+up\s*$"),
             ("show running-config | include ^ip default-gateway", r"(?m)^ip default-gateway 10\.17\.196\.1\s*$"),
             ("show interfaces trunk", None),
         ]
@@ -1900,17 +1949,20 @@ def apply_access(
             steps.append(command)
             if command == "show interfaces trunk":
                 actual_vlans = parse_trunk_allowed_vlans(output)
-                expected_vlans = set(cluster.get("approved_vlans", [1000]))
+                expected_vlans = access_trunk_vlans(cluster)
                 check_passed = actual_vlans == expected_vlans
+            elif command == "show etherchannel summary":
+                check_passed = access_uplinks_bundled(output, cluster)
             else:
                 check_passed = bool(pattern and re.search(pattern, output))
             if not check_passed:
                 failed_checks.append(command)
         if not failed_checks:
-            ping = console.command("ping 10.17.196.1 source Vlan1000", timeout=20)
-            steps.append("ping 10.17.196.1 source Vlan1000")
+            ping_command = f"ping 10.17.196.1 source {mgmt_svi}"
+            ping = console.command(ping_command, timeout=20)
+            steps.append(ping_command)
             if not re.search(r"Success rate is\s+100 percent", ping, re.IGNORECASE):
-                failed_checks.append("ping 10.17.196.1 source Vlan1000")
+                failed_checks.append(ping_command)
         outcome = "apply_completed" if not failed_checks else "apply_needs_review"
         if not failed_checks:
             try:
