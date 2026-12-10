@@ -13,9 +13,9 @@
 
 Không nhập mật khẩu vào inventory. Không gửi SSH private key cho app hoặc qua chat. App nhận public key dạng `.pub` hoặc Cisco key-hash. Với key-hash, nhập cả loại và fingerprint, ví dụ `ssh-ed25519 <fingerprint>`; không nhập fingerprint trần. IOS XE 17.16.1 trở lên trên C9300 hỗ trợ key-hash Ed25519.
 
-### 2. Pre-config C9300L member đầu tiên
+### 2. Pre-config member đầu tiên của Catalyst 9300
 
-Dùng luồng này khi member đầu của `C9300L-24P` hoặc `C9300L-24T-4X` đang chạy độc lập, trước khi ghép member thứ hai vào stack.
+Dùng luồng này khi member đầu của `C9300L-24P`, `C9300L-24T-4X` hoặc `C9300-24T` đang chạy độc lập, trước khi ghép member thứ hai vào stack.
 
 1. Chọn cụm access và chạy **Nhận diện switch**. Nút **P1 · Chuẩn bị member đầu** bật khi app nhận diện đúng model và một chassis. Kiểm tra serial và uplink member 1. Kiểm tra dành cho cả stack có thể báo thiếu member 2 ở bước này.
 2. Bấm **P1 · Chuẩn bị member đầu**. Nhập username local gắn với key, domain SSH do HYA duyệt và một dòng OpenSSH `.pub` (`ssh-ed25519 <base64> ...`) hoặc Cisco key-hash (`ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`). Key-hash phải khớp username được cấp; fingerprint trần không đủ vì thiếu loại key. IOS XE cũ hơn 17.16.1 cần dùng RSA.
@@ -25,12 +25,12 @@ Dùng luồng này khi member đầu của `C9300L-24P` hoặc `C9300L-24T-4X` �
 6. Sau khi đã xem kết quả lưu, bấm **Khởi động lại và kiểm tra**, xác nhận switch serial đúng trong hộp thoại và để app chờ switch khởi động. Khi cửa sổ yêu cầu, đăng nhập console bằng username/mật khẩu vừa tạo; nhập enable secret nếu IOS XE hỏi.
 7. Xem báo cáo post-reload và địa chỉ DHCP OOB nếu đã có. Thử đăng nhập bằng nút **Kiểm tra đăng nhập SSH OOB** sau khi stack đủ hai serial đã duyệt.
 
-P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN trong inventory và thêm uplink member 1 bằng LACP active. Sau khi ghép member thứ hai, P2 kiểm tra uplink P1, thêm uplink member 2 vào cùng nhóm và áp cấu hình mẫu. Với pilot `C9300L-24T-4X`, P1 đặt IP quản trị trên `Vlan1000`, gateway `10.17.196.1`. Po1 của pilot chỉ mang VLAN 1000. Với `C9300L-24P`, IP quản trị trên `Vlan1000` được đặt ở P2.
+P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN trong inventory và thêm uplink member 1 bằng LACP active. Sau khi ghép member thứ hai, P2 kiểm tra uplink P1, thêm uplink member 2 vào cùng nhóm và áp cấu hình mẫu. Với pilot `C9300L-24T-4X`, P1 đặt IP quản trị trên `Vlan1000`, gateway `10.17.196.1`. Po1 của pilot chỉ mang VLAN 1000. Với `C9300L-24P`, IP quản trị trên `Vlan1000` được đặt ở P2. ISP `C9300-24T` đặt `10.17.196.102/24` ở P1 với cùng gateway. P2 kiểm tra lại địa chỉ này.
 
 ### 3. Cấu hình access stack hai member
 
-1. Kiểm tra inventory có đúng hai serial member, IP quản trị đúng thứ tự `.105`, `.106`, `.107`, và danh sách VLAN trunk đã duyệt.
-2. Nối console vào stack đã hình thành; nhận diện phải thấy đúng hai serial trong inventory và hai uplink của model. `C9300L-24P` dùng `Gi1/0/24` và `Gi2/0/24`. `C9300L-24T-4X` dùng `Te1/1/4` và `Te2/1/4`.
+1. Kiểm tra inventory có đúng hai serial member, IP đúng theo profile và VLAN trunk được duyệt. Các cụm access thường lấy `.105`, `.106`, `.107` theo thứ tự. ISP `C9300-24T` dùng riêng `10.17.196.102`.
+2. Nối console vào stack đã hình thành; nhận diện phải thấy đúng hai serial trong inventory và hai uplink của model. `C9300L-24P` dùng `Gi1/0/24` và `Gi2/0/24`. `C9300L-24T-4X` dùng `Te1/1/4` và `Te2/1/4`. ISP `C9300-24T` dùng `Te1/1/8` và `Te2/1/8`.
 3. Bấm **Xem cấu hình P2**, rà soát IP, gateway, VLAN và uplink. Sau đó bấm **P2 · Áp cấu hình stack** và chọn **Xác nhận và gửi lệnh**.
 4. P2 kiểm tra P1 và yêu cầu member 1 Active, member 2 Standby, cả hai Ready. P2 thêm uplink member 2 vào Po1, áp Rapid PVST, cân bằng tải `src-dst-ip` và các thiết lập toàn cục từ mẫu `sw5d` gồm múi giờ VIE, dấu thời gian, bộ đệm log, tắt DNS lookup từ CLI, bật LLDP và tắt HTTP/HTTPS. Các interface và AAA từ `sw5d` nằm ngoài bộ mẫu.
 5. App chỉ lưu khi các thiết lập toàn cục, hai uplink LACP, trunk, OOB/SSHv2 và `Vlan1000` đều đạt. SVI phải up/up với IP đã cấp và ping được gateway `10.17.196.1`.
@@ -70,9 +70,9 @@ P1 đặt VTP off, tạo VLAN 1000, tạo `Port-channel1` dạng trunk theo VLAN
 
 Do not put passwords in inventory. Never provide an SSH private key to the app or through chat. The app accepts an OpenSSH `.pub` key or a Cisco key-hash. For a key-hash, include its type and fingerprint, such as `ssh-ed25519 <fingerprint>`; do not enter a bare fingerprint. Catalyst 9300 IOS XE 17.16.1 and later supports Ed25519 key hashes.
 
-### 2. Pre-configure the first C9300L member
+### 2. Pre-configure the first Catalyst 9300 member
 
-Use this workflow while the first `C9300L-24P` or `C9300L-24T-4X` member is standalone, before adding the second stack member.
+Use this workflow while the first `C9300L-24P`, `C9300L-24T-4X`, or `C9300-24T` member is standalone, before adding the second stack member.
 
 1. Select the access cluster and run **Identify switch**. **P1 · Pre-config first member** is enabled when the app identifies the matching model and a single chassis. Check the serial and member 1 uplink. Full-stack preflight can report the missing second member at this stage.
 2. Click **P1 · Pre-config first member**. Enter the local username associated with the key, the HYA-approved SSH domain, and either an OpenSSH `.pub` line (`ssh-ed25519 <base64> ...`) or Cisco key-hash (`ssh-ed25519 <fingerprint>` / `ssh-rsa <fingerprint>`). A key-hash must match the approved username and include its algorithm; a bare fingerprint is incomplete. IOS XE releases earlier than 17.16.1 require RSA.
@@ -82,12 +82,12 @@ Use this workflow while the first `C9300L-24P` or `C9300L-24T-4X` member is stan
 6. After reviewing the saved result, click **Reload and recheck member**, confirm the switch serial in the dialog, and let the app wait for the switch to boot. Sign in to the console with the new username/password when prompted; enter the enable secret if IOS XE asks.
 7. Review the post-reload report and the OOB DHCP address if available. Use **Test OOB SSH login** once the stack contains both approved serials.
 
-Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a trunk for the inventory VLANs and adds the first member uplink with LACP active. After the second member joins, Phase 2 checks the first uplink, adds the second member uplink to the group, and applies the access template. On the `C9300L-24T-4X` pilot, Phase 1 also configures the `Vlan1000` management SVI with gateway `10.17.196.1`. Pilot Po1 carries only VLAN 1000. On `C9300L-24P`, the `Vlan1000` management IP is configured in Phase 2.
+Phase 1 turns off VTP, creates VLAN 1000, and configures `Port-channel1` as a trunk for the inventory VLANs and adds the first member uplink with LACP active. After the second member joins, Phase 2 checks the first uplink, adds the second member uplink to the group, and applies the access template. On the `C9300L-24T-4X` pilot, Phase 1 also configures the `Vlan1000` management SVI with gateway `10.17.196.1`. Pilot Po1 carries only VLAN 1000. On `C9300L-24P`, the `Vlan1000` management IP is configured in Phase 2. The ISP `C9300-24T` sets `10.17.196.102/24` in Phase 1 with the same gateway. Phase 2 verifies it.
 
 ### 3. Configure a two-member access stack
 
-1. Confirm inventory has exactly two member serials, the correct management address in `.105`, `.106`, `.107` order, and approved trunk VLANs.
-2. Connect the console to the formed stack. Identification must show both expected chassis serials and the two uplinks for the model. `C9300L-24P` uses `Gi1/0/24` and `Gi2/0/24`. `C9300L-24T-4X` uses `Te1/1/4` and `Te2/1/4`.
+1. Confirm inventory has exactly two member serials, the correct management address for the profile, and approved trunk VLANs. Regular access clusters consume `.105`, `.106`, and `.107` in inventory order. The ISP `C9300-24T` profile reserves `10.17.196.102`.
+2. Connect the console to the formed stack. Identification must show both expected chassis serials and the two uplinks for the model. `C9300L-24P` uses `Gi1/0/24` and `Gi2/0/24`. `C9300L-24T-4X` uses `Te1/1/4` and `Te2/1/4`. The ISP `C9300-24T` uses `Te1/1/8` and `Te2/1/8`.
 3. Select **View P2 plan** and review the IP, gateway, VLAN, and uplinks. Then select **P2 · Apply stack configuration** and **Confirm and send**.
 4. Phase 2 verifies Phase 1 and requires member 1 Active and member 2 Standby, both Ready. It adds the second uplink to Po1, applies Rapid PVST and `src-dst-ip` load balancing, and uses the global defaults from `sw5d` for the VIE time zone, timestamps, log buffer, CLI DNS lookup (off), LLDP (on), and HTTP/HTTPS (off). The template excludes the source switch's interfaces and AAA.
 5. The app saves only after the global settings, both LACP uplinks, trunk, OOB, SSHv2, and `Vlan1000` checks pass. The SVI must be up/up with its assigned address and reach gateway `10.17.196.1`.

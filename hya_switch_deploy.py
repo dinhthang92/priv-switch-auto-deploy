@@ -65,11 +65,22 @@ PROFILES: dict[str, dict[str, Any]] = {
         "uplinks": ("TenGigabitEthernet1/1/4", "TenGigabitEthernet2/1/4"),
         "management_in_phase_one": True,
     },
+    "C9300-24T": {
+        "role": "access",
+        "uplinks": ("TenGigabitEthernet1/1/8", "TenGigabitEthernet2/1/8"),
+        "management_in_phase_one": True,
+        "reserved_management_ip": "10.17.196.102",
+    },
 }
 
 
 def is_access_model(model: str | None) -> bool:
     return bool(model and PROFILES.get(model, {}).get("role") == "access")
+
+PROFILE_PID_RE = re.compile(
+    r"(?<![A-Z0-9-])(" + "|".join(map(re.escape, PROFILES)) + r")(?![A-Z0-9-])",
+    re.IGNORECASE,
+)
 
 IOS_IFACE_RE = re.compile(
     r"^\s*((?:HundredGigE|Hu|TwentyFiveGigE|Twe|TenGigabitEthernet|Te|"
@@ -147,6 +158,7 @@ def load_inventory(path: Path) -> list[dict[str, Any]]:
 
     seen: set[str] = set()
     access_clusters: list[dict[str, Any]] = []
+    reserved_ips: set[str] = set()
     for index, cluster in enumerate(clusters, start=1):
         if not isinstance(cluster, dict):
             raise AppError(f"clusters[{index}] phải là object.")
@@ -179,15 +191,22 @@ def load_inventory(path: Path) -> list[dict[str, Any]]:
         if cluster.get("enabled", True) is True and len(expected_serials) != 2:
             raise AppError(f"Cụm {cluster['id']}: cụm đang bật cần đúng hai serial thiết bị đã kiểm kê.")
         if is_access_model(cluster["model"]):
-            access_clusters.append(cluster)
+            reserved_ip = profile.get("reserved_management_ip")
             ip = cluster.get("vlan1000_ip")
-            if not isinstance(ip, str) or not re.fullmatch(
-                r"10\.17\.196\.(?:105|106|107)", ip
-            ):
-                raise AppError(
-                    f"Cụm {cluster['id']}: vlan1000_ip phải thuộc dải đã duyệt "
-                    "10.17.196.105–10.17.196.107."
-                )
+            if reserved_ip:
+                if "vlan1000_ip" in cluster and ip != reserved_ip:
+                    raise AppError(f"Cụm {cluster['id']}: profile ISP yêu cầu vlan1000_ip là {reserved_ip}.")
+                if reserved_ip in reserved_ips:
+                    raise AppError(f"Cụm {cluster['id']}: IP quản trị ISP {reserved_ip} đã được cấp trong inventory.")
+                cluster["vlan1000_ip"] = reserved_ip
+                reserved_ips.add(reserved_ip)
+            else:
+                if not isinstance(ip, str) or not re.fullmatch(r"10\.17\.196\.(?:105|106|107)", ip):
+                    raise AppError(
+                        f"Cụm {cluster['id']}: vlan1000_ip phải thuộc dải đã duyệt "
+                        "10.17.196.105–10.17.196.107."
+                    )
+                access_clusters.append(cluster)
             vlans = cluster.get("approved_vlans", [1000])
             if (
                 not isinstance(vlans, list)
@@ -223,24 +242,24 @@ def parse_facts(version_output: str, inventory_output: str, interfaces_output: s
     combined = f"{version_output}\n{inventory_output}"
     pids = re.findall(r"\bPID:\s*([A-Z0-9][A-Z0-9-]+)", combined, re.IGNORECASE)
     if not pids:
-        pids = re.findall(
-            r"\b(C9500-(?:24Y4C|48Y4C)|C9300L-(?:24P|24T-4X))\b",
-            combined,
-            re.IGNORECASE,
-        )
-    device_pid = next((p.upper() for p in pids if p.upper() in PROFILES), None)
-
+        pids = PROFILE_PID_RE.findall(combined)
     blocks = re.split(r"(?=^NAME:)", inventory_output, flags=re.MULTILINE)
     serials: list[str] = []
+    chassis_pids: set[str] = set()
     for block in blocks:
         name_match = re.search(r"(?im)^NAME:\s*[\"]?([^\",\r\n]+)", block)
+        if not name_match or not re.fullmatch(r"(?i)(?:chassis|switch\s*\d*)", name_match.group(1).strip()):
+            continue
         serial_match = re.search(r"\bSN:\s*([A-Z0-9]+)", block, re.IGNORECASE)
-        if (
-            name_match
-            and serial_match
-            and re.fullmatch(r"(?i)(?:chassis|switch\s*\d*)", name_match.group(1).strip())
-        ):
+        if serial_match:
             serials.append(serial_match.group(1))
+        pid_match = re.search(r"\bPID:\s*([A-Z0-9][A-Z0-9-]+)", block, re.IGNORECASE)
+        if pid_match:
+            chassis_pids.add(pid_match.group(1).upper())
+    if chassis_pids:
+        device_pid = next(iter(chassis_pids & PROFILES.keys()), None) if len(chassis_pids) == 1 else None
+    else:
+        device_pid = next((p.upper() for p in pids if p.upper() in PROFILES), None)
     if not serials:
         serials = re.findall(
             r"(?im)^\s*Processor board ID\s+([A-Z0-9]+)\s*$", version_output
@@ -499,10 +518,10 @@ def access_config_plan(cluster: dict[str, Any]) -> list[str]:
 
 
 def validate_access_member_preconfig(cluster: dict[str, Any], facts: DeviceFacts) -> list[str]:
-    """Validate a single, identified C9300L before a second stack member is added."""
+    """Validate a single, identified Catalyst 9300 access member before a second stack member is added."""
     errors: list[str] = []
     if not is_access_model(cluster.get("model")) or cluster.get("role") != "access":
-        return ["Pre-config member chỉ hỗ trợ profile access C9300L."]
+        return ["Pre-config member chỉ hỗ trợ profile access Catalyst 9300."]
     if cluster.get("enabled", True) is not True:
         return ["Cụm chưa bật triển khai trong inventory (enabled: false)."]
     if facts.pid != cluster["model"]:
@@ -657,7 +676,7 @@ def access_member_preconfig_plan(
         raise AppError("Domain name SSH không hợp lệ.")
     key_spec = parse_ssh_key_input(public_key, ios_xe)
     if not is_access_model(cluster.get("model")):
-        raise AppError("Pre-config member chỉ hỗ trợ profile access C9300L.")
+        raise AppError("Pre-config member chỉ hỗ trợ profile access Catalyst 9300.")
     return [
         "Switch# switch 1 priority 15",
         "configure terminal",
@@ -1735,7 +1754,7 @@ def preconfigure_access_member(
     input_provider: Callable[[str, bool], str | None] | None = None,
     progress_callback: Callable[[str], None] | None = None,
 ) -> Path:
-    """Prepare the first C9300L stack member, without applying two-member uplinks/SVI."""
+    """Prepare the first Catalyst 9300 stack member, without applying two-member uplinks/SVI."""
     errors = validate_access_member_preconfig(cluster, facts)
     if errors:
         raise AppError("Không pre-config vì nhận diện chưa đạt:\n- " + "\n- ".join(errors))
@@ -1877,7 +1896,7 @@ def reload_and_verify_access_member(
         raise AppError("Cụm chưa bật triển khai trong inventory (enabled: false).")
     expected_confirmation = f"RELOAD {serial}"
     if not is_access_model(cluster.get("model")) or confirmation != expected_confirmation:
-        raise AppError("Reload bị hủy: cần đúng cụm C9300L và xác nhận RELOAD <serial>.")
+        raise AppError("Reload bị hủy: cần đúng cụm Catalyst 9300 và xác nhận RELOAD <serial>.")
     console = SerialConsole(port, input_provider=input_provider, progress_callback=progress_callback)
     facts: DeviceFacts | None = None
     steps: list[str] = []
@@ -1961,7 +1980,7 @@ def apply_access(
     if errors:
         raise AppError("Không áp cấu hình vì preflight không đạt:\n- " + "\n- ".join(errors))
     if not is_access_model(cluster["model"]):
-        raise AppError("Lệnh apply hiện chỉ hỗ trợ profile C9300L access; C9500 đang ở chế độ plan theo chassis.")
+        raise AppError("Lệnh apply hiện chỉ hỗ trợ profile Catalyst 9300 access; C9500 đang ở chế độ plan theo chassis.")
     if cluster.get("enabled", True) is not True:
         raise AppError(f"Cụm {cluster['id']} đang disabled trong inventory; chưa được phép apply.")
 
@@ -2100,7 +2119,7 @@ def main(argv: list[str] | None = None) -> int:
     stage_parser.add_argument("cluster_id")
     stage_parser.add_argument("--serial", required=True, help="serial chassis đang nối console")
     stage_parser.add_argument("--port", help="cổng console; nếu bỏ trống app tự chọn/dò")
-    apply_parser = subparsers.add_parser("apply", help="áp profile access C9300L sau preflight")
+    apply_parser = subparsers.add_parser("apply", help="áp profile access Catalyst 9300 sau preflight")
     apply_parser.add_argument("cluster_id")
     apply_parser.add_argument("--port", help="cổng console; nếu bỏ trống app tự chọn/dò")
     subparsers.add_parser("wizard", help="chọn cụm và thao tác qua menu dòng lệnh")

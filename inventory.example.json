@@ -50,6 +50,16 @@
       "vlan1000_ip": "10.17.196.107",
       "approved_vlans": [1000],
       "expected_serials": []
+    },
+    {
+      "id": "isp-01",
+      "name": "ISP switch (example)",
+      "role": "access",
+      "model": "C9300-24T",
+      "enabled": false,
+      "vlan1000_ip": "10.17.196.102",
+      "approved_vlans": [1000],
+      "expected_serials": []
     }
   ]
 }

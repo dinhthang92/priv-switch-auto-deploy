@@ -65,6 +65,7 @@ App hỗ trợ vendor triển khai switch theo cụm trong inventory, tự nhậ
 | Server | `C9500-24Y4C` | Hai chassis StackWise Virtual. Mỗi chassis dùng `Hu25` và `Hu26` cho SVL; cổng SFP28 số `24` cho DAD. |
 | Access | `C9300L-24P` | StackWise-320. Dùng `Gi1/0/24` và `Gi2/0/24` vào `Port-channel1` với LACP `active`; trunk mang tối thiểu VLAN `1000`. |
 | Access pilot | `C9300L-24T-4X` | StackWise-320. Dùng `TenGigabitEthernet1/1/4` ở P1 và `TenGigabitEthernet2/1/4` ở P2, cùng vào `Port-channel1` bằng LACP active. P1 đặt IP quản trị trên `Vlan1000`, gateway `10.17.196.1`. |
+| ISP switch | `C9300-24T` | Dùng cổng quang `TenGigabitEthernet1/1/8` ở P1 và `TenGigabitEthernet2/1/8` ở P2, cùng vào `Port-channel1` bằng LACP active. P1 đặt `Vlan1000` tại `10.17.196.102/24`, gateway `10.17.196.1`. |
 
 Các tên như `Hu49`, `Hu25` và số cổng SFP28 trong bảng là chỉ số profile. Trước khi cấu hình, app lấy tên interface đầy đủ từ từng chassis/member, xác nhận interface tồn tại và kiểm tra tốc độ, loại transceiver theo profile. Không áp cấu hình SVL/DAD khi thiếu cổng hoặc thông số quang không đạt.
 
@@ -84,6 +85,7 @@ Sơ đồ Server dùng đúng số cổng của `C9500-24Y4C`; không dùng sơ 
 ### Access VLAN và uplink
 
 - Cụm access đầu tiên nhận `10.17.196.105/24` trên `Vlan1000`; các cụm tiếp theo lần lượt nhận `.106`, `.107` theo thứ tự cố định trong inventory.
+- Profile ISP `C9300-24T` dành riêng `10.17.196.102/24`. Có thể bỏ trường `vlan1000_ip` để app lấy địa chỉ mặc định của profile. Cụm ISP không chiếm vị trí trong dải `.105–.107`.
 - Default gateway là `10.17.196.1`; profile access hoạt động ở Layer 2.
 - P1 tạo `Port-channel1` và cấu hình uplink member 1. P2 thêm uplink member 2 vào cùng channel group với LACP `active`. Cổng cụ thể theo model trong bảng trên.
 - Pilot `C9300L-24T-4X` đặt IP `Vlan1000` ở P1 và kiểm tra lại ở P2. Profile `C9300L-24P` đặt IP `Vlan1000` ở P2.

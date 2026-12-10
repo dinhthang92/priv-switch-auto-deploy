@@ -40,7 +40,29 @@ class InventoryTests(unittest.TestCase):
 
     def test_example_inventory_is_valid(self):
         clusters = app.load_inventory(Path("inventory.example.json"))
-        self.assertEqual(5, len(clusters))
+        self.assertEqual(6, len(clusters))
+        self.assertEqual("10.17.196.102", app.get_cluster(clusters, "isp-01")["vlan1000_ip"])
+
+    def test_isp_management_ip_defaults_independently_of_access_slot_order(self):
+        inventory = json.loads(Path("inventory.example.json").read_text(encoding="utf-8"))
+        isp = inventory["clusters"].pop()
+        del isp["vlan1000_ip"]
+        inventory["clusters"].insert(2, isp)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "inventory.json"
+            path.write_text(json.dumps(inventory), encoding="utf-8")
+            clusters = app.load_inventory(path)
+            self.assertEqual("10.17.196.102", app.get_cluster(clusters, "isp-01")["vlan1000_ip"])
+            self.assertEqual("10.17.196.105", app.get_cluster(clusters, "access-01")["vlan1000_ip"])
+            isp["vlan1000_ip"] = "10.17.196.105"
+            path.write_text(json.dumps(inventory), encoding="utf-8")
+            with self.assertRaisesRegex(app.AppError, r"ISP.*10\.17\.196\.102"):
+                app.load_inventory(path)
+            isp["vlan1000_ip"] = "10.17.196.102"
+            inventory["clusters"].append(dict(isp, id="isp-02"))
+            path.write_text(json.dumps(inventory), encoding="utf-8")
+            with self.assertRaisesRegex(app.AppError, r"10\.17\.196\.102 đã được cấp"):
+                app.load_inventory(path)
 
     def test_disabled_24t_4x_access_pilot_inventory_is_valid(self):
         data = {"version": 1, "clusters": [{
@@ -99,6 +121,28 @@ class InventoryTests(unittest.TestCase):
 
 
 class RecognitionTests(unittest.TestCase):
+    def test_isp_recognition_requires_exact_chassis_and_ten_gigabit_uplinks(self):
+        version = "Cisco IOS XE Software, Version 17.12.04\n"
+        inventory = (
+            'NAME: "Switch 1", DESCR: "Chassis"\n'
+            'PID: C9300-24T, VID: V01, SN: FOCISP00001\n'
+            'NAME: "Switch 1 FRU Uplink Module 1", DESCR: "8x10G uplink module"\n'
+            'PID: C9300-NM-8X, VID: V01, SN: FOCMODULE01\n'
+            'NAME: "Switch 2", DESCR: "Chassis"\n'
+            'PID: C9300-24T, VID: V01, SN: FOCISP00002\n'
+        )
+        interfaces = "Te1/1/8 connected\nTe2/1/8 connected\nTe2/1/4 connected\n"
+        cluster = {"role": "access", "model": "C9300-24T", "expected_serials": ["FOCISP00001", "FOCISP00002"]}
+        facts = app.parse_facts(version, inventory, interfaces)
+        self.assertEqual("C9300-24T", facts.pid)
+        self.assertEqual([], app.validate_device(cluster, facts))
+        wrong_ports = app.parse_facts(version, inventory, interfaces.replace("Te2/1/8", "Gi2/1/8"))
+        self.assertTrue(any("TenGigabitEthernet2/1/8" in error for error in app.validate_device(cluster, wrong_ports)))
+        mixed_inventory = inventory.replace("C9300-24T, VID: V01, SN: FOCISP00002", "C9300L-24T-4X, VID: V01, SN: FOCISP00002")
+        self.assertIsNone(app.parse_facts(version, mixed_inventory, interfaces).pid)
+        self.assertIsNone(app.parse_facts(version + "Model Number: C9300-24T-UNSUPPORTED", "", interfaces).pid)
+        self.assertEqual("C9300-24T", app.parse_facts(version + "Model Number: C9300-24T", "", interfaces).pid)
+
     def test_disabled_access_cluster_rejects_preconfig_and_reload_before_opening_console(self):
         cluster = {"role": "access", "model": "C9300L-24P", "enabled": False}
         facts = app.DeviceFacts("C9300L-24P", ["FOC1234ABCD"], "17.12.04", ["Gi1/0/24"])
@@ -322,6 +366,21 @@ Po1 1000-1002,1200
         self.assertFalse(app.access_uplinks_bundled(
             "1 Po1(SU) LACP Te1/1/4(P) Te2/1/4(P) Gi1/0/24(D)", cluster
         ))
+
+    def test_isp_phases_configure_vlan1000_once_and_only_port_eight_on_each_member(self):
+        cluster = app.get_cluster(app.load_inventory(Path("inventory.example.json")), "isp-01")
+        first = app.access_first_uplink_plan(cluster)
+        second = app.access_config_plan(cluster)
+        self.assertIn("ip address 10.17.196.102 255.255.255.0", first)
+        self.assertIn("ip default-gateway 10.17.196.1", first)
+        self.assertIn("interface TenGigabitEthernet1/1/8", first)
+        self.assertIn("interface TenGigabitEthernet2/1/8", second)
+        self.assertNotIn("interface TenGigabitEthernet2/1/8", first)
+        self.assertNotIn("interface TenGigabitEthernet1/1/8", second)
+        self.assertNotIn("interface Vlan1000", second)
+        self.assertIn("switchport trunk allowed vlan 1000", second)
+        self.assertTrue(app.access_uplinks_bundled("1 Po1(SU) LACP Te1/1/8(P) Te2/1/8(P)", cluster))
+        self.assertFalse(app.access_uplinks_bundled("1 Po1(SU) LACP Te1/1/8(P) Te2/1/4(P)", cluster))
 
     def test_svl_plan_refuses_unapproved_domain(self):
         cluster = {"id": "core", "model": "C9500-48Y4C"}
@@ -1444,6 +1503,50 @@ class AccessApplyTests(unittest.TestCase):
                 self.assertNotIn("interface TenGigabitEthernet1/1/4", commands)
                 self.assertNotIn("interface Vlan1000", commands)
                 self.assertEqual(expected_outcome == "apply_completed", "write memory" in commands)
+
+    def test_isp_phase_two_verifies_102_and_saves_after_readback(self):
+        cluster = app.get_cluster(app.load_inventory(Path("inventory.example.json")), "isp-01")
+        facts = app.DeviceFacts("C9300-24T", ["FOCISP00001", "FOCISP00002"], "17.12.04",
+                                ["Te1/1/8", "Te2/1/8"])
+        cluster.update(enabled=True, expected_serials=facts.serials)
+        gateway = "ip default-gateway 10.17.196.1"
+        outputs = {
+            "show switch": "*1 Active aaaa.aaaa.aaaa 15 V01 Ready\n 2 Standby bbbb.bbbb.bbbb 1 V01 Ready",
+            "show vtp status": "VTP Operating Mode : Off",
+            "show vlan id 1000": "1000 VLAN1000 active",
+            "show running-config | section ^interface Vlan1000$":
+                "interface Vlan1000\n ip address 10.17.196.102 255.255.255.0",
+            "show running-config | include ^ip default-gateway": gateway,
+            "show running-config | section ^interface Port-channel1$":
+                "interface Port-channel1\n switchport mode trunk\n switchport trunk allowed vlan 1000",
+            "show running-config | section ^interface TenGigabitEthernet1/1/8$":
+                "interface TenGigabitEthernet1/1/8\n switchport mode trunk\n switchport trunk allowed vlan 1000"
+                "\n channel-group 1 mode active",
+            "show ip interface brief":
+                "GigabitEthernet0/0 192.0.2.10 YES DHCP up up\nVlan1000 10.17.196.102 YES manual up up",
+            "show ip ssh": "SSH Enabled - version 2.0",
+            "show etherchannel summary": "1 Po1(SU) LACP Te1/1/8(P) Te2/1/8(P)",
+            "show etherchannel load-balance": "src-dst-ip",
+            "show spanning-tree summary": "Switch is in rapid-pvst mode",
+            "show interfaces trunk": "Port Vlans allowed on trunk\nPo1 1000",
+            app.ACCESS_PHASE_TWO_READBACK: "\n".join(app.ACCESS_PHASE_TWO_DEFAULTS),
+            "ping 10.17.196.1 source Vlan1000": "Success rate is 100 percent (5/5)",
+        }
+        console = Mock()
+        console.command.side_effect = lambda command, **kwargs: outputs.get(command, "")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(app, "SerialConsole", return_value=console),
+            patch.object(app, "collect_facts", return_value=facts),
+        ):
+            with patch.object(app, "REPORT_DIR", Path(tmp)):
+                path = app.apply_access(cluster, facts, "/dev/demo", confirmation="APPLY isp-01",
+                                        progress_callback=lambda _message: None)
+                report = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual("apply_completed", report["outcome"])
+        self.assertEqual("write memory", console.command.call_args.args[0])
+        self.assertIn(call("interface TenGigabitEthernet2/1/8"), console.command.call_args_list)
+        self.assertNotIn(call("interface TenGigabitEthernet1/1/8"), console.command.call_args_list)
 
 
 FIRST_UPLINK_OUTPUTS = {
