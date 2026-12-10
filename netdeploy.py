@@ -21,7 +21,7 @@ from typing import Any, Callable
 ROOT = Path(__file__).resolve().parent
 APP_NAME = "NetDeploy Console"
 APP_AUTHOR = "Viet Thang Dinh"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 
 
 def packaged_app_data_dir(documents: Path) -> Path:
@@ -37,7 +37,8 @@ APP_DATA_DIR = packaged_app_data_dir(Path.home() / "Documents") if getattr(sys, 
 DEFAULT_INVENTORY = APP_DATA_DIR / "inventory.json"
 REPORT_DIR = APP_DATA_DIR / "reports"
 STATE_FILE = APP_DATA_DIR / "deployment_state.json"
-EXAMPLE_INVENTORY = Path(getattr(sys, "_MEIPASS", ROOT)) / "inventory.example.json"
+RESOURCES_DIR = Path(getattr(sys, "_MEIPASS", ROOT))
+EXAMPLE_INVENTORY = RESOURCES_DIR / "inventory.example.json"
 
 
 def initialize_app_data() -> None:

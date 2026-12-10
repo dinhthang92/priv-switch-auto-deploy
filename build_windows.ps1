@@ -13,6 +13,8 @@ if (Test-Path "dist\NetDeploy-Console.exe") {
   --collect-submodules paramiko `
   --collect-data paramiko `
   --windowed `
+  --icon assets/netdeploy.ico `
+  --add-data "assets/netdeploy.ico;assets" `
   --add-data "inventory.example.json;." `
   netdeploy_gui.py
 Write-Host "Built dist\NetDeploy-Console.exe for this Windows architecture."

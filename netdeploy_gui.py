@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, QPoint, QRunnable, QThreadPool, QUrl, Qt, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QFontDatabase, QPainter, QPalette, QPen, QPolygon
+from PySide6.QtCore import QObject, QPoint, QRunnable, QSize, QThreadPool, QUrl, Qt, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QFontDatabase, QIcon, QPainter, QPalette, QPen, QPolygon
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -41,6 +41,9 @@ from PySide6.QtWidgets import (
 
 import netdeploy as backend
 from netdeploy_appearance import APPEARANCES, colors
+
+
+APP_ICON = backend.RESOURCES_DIR / "assets" / "netdeploy.ico"
 
 
 LANG = {
@@ -179,7 +182,7 @@ LANG = {
     },
     "en": {
         "title": backend.APP_NAME,
-        "subtitle": "Network device provisioning over console",
+        "subtitle": "Network deployment via console",
         "inventory": "Inventory file",
         "choose_file": "Choose file…",
         "reload": "Reload",
@@ -667,6 +670,7 @@ class AccessMemberSetupDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.setWindowIcon(QIcon(str(APP_ICON)))
         self.preferences = self._load_preferences()
         language = self.preferences.get("language")
         self.locale = language if isinstance(language, str) and language in LANG else "vi"
@@ -922,18 +926,10 @@ class MainWindow(QMainWindow):
         header = QHBoxLayout(masthead)
         header.setContentsMargins(24, 14, 24, 14)
         header.setSpacing(14)
-        faceplate = QFrame()
-        faceplate.setObjectName("faceplate")
-        ports = QGridLayout(faceplate)
-        ports.setContentsMargins(8, 8, 8, 8)
-        ports.setSpacing(3)
-        for row in range(2):
-            for column in range(3):
-                port = QFrame()
-                port.setObjectName("faceplatePort")
-                port.setFixedSize(6, 5)
-                ports.addWidget(port, row, column)
-        header.addWidget(faceplate, 0, Qt.AlignmentFlag.AlignVCenter)
+        brand_icon = QLabel()
+        brand_icon.setObjectName("brandIcon")
+        brand_icon.setPixmap(self.windowIcon().pixmap(QSize(44, 44), self.devicePixelRatioF()))
+        header.addWidget(brand_icon, 0, Qt.AlignmentFlag.AlignVCenter)
         title_stack = QVBoxLayout()
         title_stack.setSpacing(1)
         title = QLabel(backend.APP_NAME)
@@ -1239,8 +1235,6 @@ class MainWindow(QMainWindow):
             QWidget { color: $INK; font-family: "$UI_FONT"; font-size: 14px; }
             QWidget#appRoot, QDialog { background: $PAPER; }
             QFrame#masthead { background: $HEADER; border-bottom: 3px solid $ACCENT; }
-            QFrame#faceplate { background: $HEADER_HOVER; border: 1px solid $HEADER_EDGE; border-radius: 5px; }
-            QFrame#faceplatePort { background: $HEADER_LABEL; border-radius: 1px; }
             QLabel#appTitle { color: $ON_HEADER; font-size: 25px; font-weight: 700; }
             QLabel#mastheadText { color: $HEADER_LABEL; font-size: 13px; }
             QFrame#inventoryRail, QFrame#panel {
@@ -1895,6 +1889,7 @@ def main() -> int:
     app.setApplicationName(backend.APP_NAME)
     app.setApplicationVersion(backend.APP_VERSION)
     window = MainWindow()
+    app.setWindowIcon(window.windowIcon())
     window.show()
     return app.exec()
 

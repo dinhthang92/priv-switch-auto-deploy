@@ -13,6 +13,8 @@ rm -rf dist/NetDeploy-Console.app
   --collect-submodules paramiko \
   --collect-data paramiko \
   --windowed --osx-bundle-identifier io.netdeploy.console \
+  --icon assets/netdeploy.icns \
+  --add-data "assets/netdeploy.ico:assets" \
   --add-data "inventory.example.json:." \
   netdeploy_gui.py
 echo "Built dist/NetDeploy-Console.app for this macOS architecture."

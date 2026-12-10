@@ -30,6 +30,7 @@ class DesktopWindowTests(unittest.TestCase):
                 window.show()
                 self.qt_app.processEvents()
                 self.assertTrue(window.isVisible())
+                self.assertFalse(window.windowIcon().isNull())
                 self.assertEqual("NetDeploy Console", window.windowTitle())
                 self.assertIn(f"v{netdeploy_gui.backend.APP_VERSION} · Viet Thang Dinh",
                               window.subtitle_label.text())
