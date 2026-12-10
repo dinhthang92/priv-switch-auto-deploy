@@ -273,6 +273,10 @@ Po1 1000-1002,1200
 """
         self.assertEqual({1000, 1001, 1002, 1200}, app.parse_trunk_allowed_vlans(output))
         self.assertIsNone(app.parse_trunk_allowed_vlans("Port Vlans allowed on trunk\nPo1 all\n"))
+        self.assertEqual({1000}, app.parse_trunk_allowed_vlans(
+            "Port           Vlans allowed on trunk\nPo1            1000\n\n"
+            "Port           Vlans allowed and active in management domain\nPo1            1000\n"
+        ))
 
     def test_optical_access_profile_uses_only_the_two_ten_gigabit_uplinks(self):
         cluster = {"model": "C9300L-24T-4X", "vlan1000_ip": "10.17.196.105"}

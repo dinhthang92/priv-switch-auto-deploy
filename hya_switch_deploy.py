@@ -697,11 +697,11 @@ def vty_local_ssh_configured(output: str) -> bool:
 
 def parse_trunk_allowed_vlans(output: str, port_channel: str = "Po1") -> set[int] | None:
     """Read the allowed-VLAN row from `show interfaces trunk`; return None if absent/invalid."""
-    match = re.search(r"(?im)^\s*Port Vlans allowed on trunk\s*$", output)
+    match = re.search(r"(?im)^[ \t]*Port[ \t]+Vlans allowed on trunk[ \t]*$", output)
     if not match:
         return None
     section = output[match.end():]
-    active_header = re.search(r"(?im)^\s*Port Vlans allowed and active", section)
+    active_header = re.search(r"(?im)^[ \t]*Port[ \t]+Vlans allowed and active\b", section)
     if active_header:
         section = section[:active_header.start()]
     row = re.search(rf"(?im)^\s*{re.escape(port_channel)}\s+([0-9,-]+)\s*$", section)
