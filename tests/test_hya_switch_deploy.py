@@ -386,6 +386,8 @@ class SerialConsoleTests(unittest.TestCase):
             ("Switch(config-if)#", "config"),
             ("Switch(config-line)#", "config"),
             ("Switch(config-ssh-pubkey-user)#", "config"),
+            ("##############", None),
+            ("Switch#   Role    Mac Address     Priority", None),
         ):
             with self.subTest(prompt=prompt):
                 self.assertEqual(expected, app.SerialConsole._prompt_mode(prompt))

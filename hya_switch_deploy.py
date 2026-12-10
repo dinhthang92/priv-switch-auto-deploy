@@ -65,7 +65,11 @@ IOS_IFACE_RE = re.compile(
     r"GigabitEthernet|Gi)\d+(?:/\d+){1,2})\s+",
     re.IGNORECASE | re.MULTILINE,
 )
-PROMPT_RE = re.compile(r"(?m)(?:^|\r?\n)[^\r\n]{0,100}[>#]\s*$")
+PROMPT_RE = re.compile(
+    r"(?:^|\n)[ \t]*[A-Za-z0-9][A-Za-z0-9_.-]{0,99}"
+    r"(?P<mode>\(config(?:-[\w.-]+)?\))?(?P<mark>[>#])[ \t\n]*\Z",
+    re.I,
+)
 ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))")
 AUTH_RE = re.compile(r"(?i)(username|login|password)\s*:\s*$")
 CLI_ERROR_RE = re.compile(
@@ -778,22 +782,20 @@ class SerialConsole:
     @staticmethod
     def _prompt_mode(response: str) -> str | None:
         """Classify the final IOS prompt so config submodes are never mistaken for EXEC."""
-        lines = [line.strip() for line in response.replace("\r", "\n").splitlines() if line.strip()]
-        for line in reversed(lines):
-            if re.search(r"\(config(?:-[^)]+)?\)#\s*$", line, re.I):
-                return "config"
-            if re.search(r"#\s*$", line):
-                return "privileged"
-            if re.search(r">\s*$", line):
-                return "user"
-        return None
+        prompt = PROMPT_RE.search(response.replace("\r", "\n"))
+        if not prompt:
+            return None
+        if prompt.group("mode"):
+            return "config"
+        return "privileged" if prompt.group("mark") == "#" else "user"
 
     def _read_until_state(self, timeout: float = 15) -> tuple[str, str]:
         chunks = bytearray()
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             waiting = max(1, min(4096, self.serial.in_waiting or 1))
-            chunks.extend(self.serial.read(waiting))
+            chunk = self.serial.read(waiting)
+            chunks.extend(chunk)
             text = self._normalize_console_text(chunks).rstrip()
             if re.search(r"(?i)press\s+return\s+to\s+get\s+started", text):
                 return text, "wake"
@@ -821,7 +823,9 @@ class SerialConsole:
                 return text, "reload_confirm"
             if re.search(r"(?i)(?:username|login|password)\s*:\s*$", text):
                 return text, "auth"
-            if PROMPT_RE.search(text):
+            # Wait for the serial read timeout so a fragment like "Switch#"
+            # from the heading of show switch cannot end the response.
+            if not chunk and PROMPT_RE.search(text):
                 return text, "prompt"
             if "--More--" in text:
                 self.serial.write(b" ")
